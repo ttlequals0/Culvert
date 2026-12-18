@@ -1,0 +1,5 @@
+# Local secrets for `pywrangler dev`. Copy to .dev.vars, which is not committed.
+# In production these are set with `pywrangler secret put <NAME>`.
+ENVIRONMENT=development
+ADMIN_TOKEN=change-me
+IP_HASH_SECRET=change-me
