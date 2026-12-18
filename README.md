@@ -31,6 +31,7 @@ The plan is in [docs/design.md](docs/design.md).
 
 | Path | What it holds |
 |---|---|
+| `assets/` | Logo and icon, light and dark, as SVG and PNG |
 | `backend/app/` | The Worker's Python package |
 | `contract/` | The wire protocol and HTTP contract, with its own version |
 | `docs/` | Design and, later, operations and privacy |
