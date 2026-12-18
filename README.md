@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo.svg" alt="Culvert" width="440">
+  </picture>
+</p>
+
 # Culvert
 
 Culvert is a pass-through feed relay for
@@ -24,6 +31,7 @@ The plan is in [docs/design.md](docs/design.md).
 
 | Path | What it holds |
 |---|---|
+| `assets/` | Logo and icon, light and dark, as SVG and PNG |
 | `backend/app/` | The Worker's Python package |
 | `contract/` | The wire protocol and HTTP contract, with its own version |
 | `docs/` | Design and, later, operations and privacy |
