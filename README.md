@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo.svg" alt="Culvert" width="440">
+  </picture>
+</p>
+
 # Culvert
 
 Culvert is a pass-through feed relay for

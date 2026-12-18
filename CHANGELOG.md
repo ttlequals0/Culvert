@@ -8,6 +8,7 @@ has its own version, in `contract/README.md`.
 
 ### Added
 
+- Logo and icon in `assets/`, in light and dark versions, shown at the top of the README.
 - Design plan in `docs/design.md`.
 - Agreed defaults for limits, retention and identity lengths in `backend/app/config.py`, pinned by tests.
 
