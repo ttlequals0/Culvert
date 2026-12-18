@@ -1,6 +1,6 @@
 # Culvert design
 
-Status: draft 2. Decisions through 2026-12-18 are recorded here. Nothing is built yet.
+Status: draft 3. Every decision made in the design review through 2026-12-18 is recorded here. Nothing is built yet.
 Checked against: MinusPod 2.104.27, AdSieve 0.7.1.
 Hostname: `culvert.minuspod.app`
 
@@ -175,7 +175,12 @@ Python was chosen so the relay can be maintained alongside AdSieve. Two rules ke
 
 Reference point: AdSieve's FastAPI Worker measures 10 to 159 ms of CPU per request against the free plan's 10 ms figure (AdSieve changelog, 0.7.1). Culvert's cost per frame is unknown until step 3 of the build order measures it.
 
-**OPEN 5a**: admin routes on FastAPI, imported only when an admin request arrives, or plain handlers throughout.
+Because the free plan already tolerates AdSieve, Python is expected to fit. The load test measures it, and no fallback is chosen unless the data calls for one.
+
+Route handling is split:
+
+- The listener path, the socket and the Durable Object use plain handlers with no framework.
+- The admin routes use FastAPI, for validation and a generated OpenAPI document as in AdSieve. FastAPI is imported only when an admin request arrives. Nothing on the listener path may import it.
 
 ### 5.2 Routes
 
@@ -211,6 +216,7 @@ D1, three tables:
 
 - Each Durable Object flushes its usage on an hourly alarm, and only if it had traffic. Never one write per request.
 - A ban by token hash is also set as a flag in that instance's Durable Object.
+- D1 has point-in-time restore, 7 days on the free plan. A daily export to B2, as AdSieve does, is optional, because nothing in D1 is irreplaceable.
 - Never stored anywhere: route token, instance secret, slug key, paths, slug hashes, query strings, feed keys, listener IPs, user agents, show or episode identifiers.
 
 ### 5.5 Limits
@@ -230,6 +236,8 @@ Free plan caps fail for the whole account at once, so per-instance caps exist fr
 - A connected, idle instance costs nothing while hibernated.
 - Incoming WebSocket frames bill at 20:1.
 - D1: 100,000 row writes per day.
+- Workers do not limit response body size, so an episode of any size streams through. The 100 MB limit on the Free and Pro plans applies to request bodies only.
+- A WebSocket message may be up to 32 MiB. Frames here are 256 KiB.
 - Past a cap, further operations fail until the daily reset. There is no bill.
 - Moving to the paid plan is a plan switch with no code or URL change.
 
@@ -246,8 +254,11 @@ The privacy statement says four things plainly:
 3. Per-instance request and byte totals are kept by token hash, for limit enforcement, and dropped on a short window.
 4. Traffic is visible in transit to the relay operator and Cloudflare.
 
-### 5.8 Hosting
+### 5.8 Access and hosting
 
+- The official relay is open to anyone, with no sign-up. Limits are tightened only if usage requires it.
+- The relay is a conduit. It stores no content, and relayed traffic passes through the operator's Cloudflare account.
+- Cloudflare enforcement is per account, so a complaint or a terms action against a relay can affect everything else on the same account. Cloudflare's terms exempt its Developer Platform from the large-file restriction on its CDN, but that exemption is written around content hosted on Cloudflare, and passing audio through a Worker from an outside origin is not clearly covered. Anyone running a relay should weigh both.
 - Built and tested on the current Cloudflare account. The whole `minuspod.app` zone moves to another account later, so the hostname and every feed URL stay the same.
 - That move separates the project from other zones. It does not isolate Culvert from the docs, demo and AdSieve, which share the zone.
 - Anyone can deploy their own relay and point MinusPod at it.
@@ -289,14 +300,42 @@ UI and API:
 - Feed objects in the API return both addresses.
 - OPML export has a local and a remote variant, for the file download and for the "Copy URL" link.
 
-**VERIFY 6a**: the cached served feed can be emitted with a different base address per request.
+How the remote feed is produced:
+
+- `serve_rss` keeps one cached feed per show with the feed address baked in, and re-fetches from the publisher when the cached address differs from the current one. Treating Culvert as a second address would make local and remote requests invalidate each other's cache.
+- So the cache is written once, with local links and real slugs, and Culvert never touches it.
+- A request that arrives through Culvert has its links rewritten in the copy being sent: the local address becomes the Culvert address, and each slug becomes its hash. This is the same point where `_personalize_rss_for_subscriber` already swaps in a scoped subscriber's key.
+- The rewrite is deterministic, so conditional requests still get a 304.
+
+Measured cost of the rewrite on a synthetic feed with four keyed links per episode, on a small test machine:
+
+| Episodes | Feed size | Rewrite | Gzip, already paid today |
+|---|---|---|---|
+| 100 | 0.2 MB | 0.2 ms | 0.5 ms |
+| 500 | 1.0 MB | 0.8 ms | 1.3 ms |
+| 2,000 | 3.9 MB | 3.1 ms | 5.1 ms |
+
+If the rewrite ever shows up as a cost on a real instance, the fallback is a second cached copy per show.
 
 ### 6.4 Enable, disable, reset
+
+The UI label is "Culvert (feed relay)", so the function is clear to someone who has not seen the name. It is marked Beta at first release.
+
+Enabling, from Settings or from first-run setup:
+
+1. The user switches Culvert on.
+2. One prompt explains that the address is public through the relay, that the relay operator can see traffic in transit, that the server must stay on, and that feed keys will be turned on if they are off.
+3. On confirm, MinusPod generates the three values, connects, and shows the connection state.
+4. Each feed then offers a remote address next to its local one.
+
+Connection states shown in Settings and in the status API: connected, reconnecting, offline, limited, plus the last error.
 
 - **Disable** closes the socket and keeps the three values. Remote URLs answer 503 while off and work again when re-enabled, unchanged.
 - **Reset address** is a separate action behind a warning. It creates new values and new remote URLs.
 - While disabled, Settings shows how long until the relay expires the address.
 - **MinusPod never regenerates values silently.** When the values are missing, unreadable or rejected, it shows a specific state and waits for the user: address lost, secret rejected, address in use by another instance, relay version not supported.
+- Culvert is unavailable in demo mode.
+- There is no preview flag. The MinusPod side is built on a feature branch and merged when the path works end to end.
 
 ### 6.5 Authenticated feeds
 
@@ -349,8 +388,8 @@ The relay holds nothing a user needs back. The instance is the source of truth f
 
 1. Contract and fixtures, plus a fake relay for MinusPod's tests.
 2. Culvert skeleton: connect, registration, secret check, one GET stream.
-3. Load test on the free plan: CPU per frame and wake latency. Early, because Python is the main risk.
-4. MinusPod relay client on dedicated threads, behind a hidden setting.
+3. Load test on the free plan: CPU per frame and wake latency. Early, because a sustained stream is a different load from AdSieve's short requests. It passes when a full episode relays without the Worker being stopped for CPU, the first request after idle is fast enough that podcast apps do not time out, and a day of realistic use by one instance is a small share of the daily caps.
+4. MinusPod relay client on dedicated threads, on a feature branch.
 5. Multiplexing, flow control, cancel, failure states.
 6. Remote address in MinusPod: slug hashing, copy dropdown, OPML variants, keys.
 7. Limits, bans, admin API, D1 registry and mirror.
@@ -369,7 +408,7 @@ The relay holds nothing a user needs back. The instance is the source of truth f
 
 ## 11. To verify by test
 
-- 6a: per-request base address on the cached served feed.
+- Cost of the serve-time link rewrite on a real instance.
 - Gzipped RSS passes through without the Worker re-encoding it.
 - CPU per frame for a Python Durable Object relaying 256 KiB frames on the free plan.
 - Wake latency from hibernation with standard-library imports only.
@@ -377,3 +416,23 @@ The relay holds nothing a user needs back. The instance is the source of truth f
 - In-flight streams when the Worker is redeployed.
 - Pocket Casts accepts feed and audio URLs at the lengths in section 3.2.
 - No other project or trademark already uses the name Culvert.
+
+## 12. Alternatives considered
+
+| Alternative | Why not |
+|---|---|
+| Per-instance certificates with a relay that forwards TLS unopened, as Plex Relay does | The operator could not see traffic, but it needs a server instead of Workers, paid bandwidth, a certificate per instance, and certificate handling in MinusPod. Workers cannot pass TLS through. |
+| A Cloudflare Tunnel per user with Workers VPC | Needs a `cloudflared` sidecar, and the bindings are declared one per host and port, which does not fit users who come and go. |
+| Documenting a user-run tunnel or Tailscale Funnel only | Still works and stays documented as "My own address". Culvert exists for users who will not set one up. |
+| A subdomain per instance | Needs wildcard DNS and a paid certificate. A path token on one hostname needs neither. |
+| Deriving the route token from the instance secret | One value to back up, but the secret could not be rotated without changing every URL. |
+| Keying the slug hash with the route token or the instance secret | The token is public, so show names could be guessed and confirmed. The secret would tie URLs to secret rotation. A separate local key avoids both. |
+| Forcing `no-store` on relayed responses | Stops conditional requests, so every poll would download the whole feed. |
+| A loopback port for relayed requests | An always-bound extra port could collide on host networking and stop MinusPod from starting. |
+| Culvert replacing the instance's feed address | Every existing subscription would break when it was switched on or off. |
+| Requiring feed keys on the Culvert path only | Two rules to explain. The global setting, on by default for new installs, gives one rule. |
+| A second cached feed per show for Culvert | Doubles feed storage and must be kept in sync. Kept as the fallback for the serve-time rewrite. |
+| Keeping a feed copy on the relay for offline instances | Breaks the rule that the relay stores nothing. |
+| TypeScript for the relay | Lighter per event, but Python keeps the relay maintainable alongside AdSieve. |
+| A lenient contract version check | Harder to predict than the strict rule AdSieve already uses. |
+| A preview flag on the MinusPod client | Not worth the extra switch. A feature branch does the same job. |
