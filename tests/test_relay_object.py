@@ -66,10 +66,11 @@ def test_bad_headers_are_refused_before_any_storage() -> None:
     rig = Rig()
 
     async def work() -> None:
+        before = rig.db.queries
         assert (await rig.core().connect({}, "d")).refused == failures.BAD_REQUEST
         sent = connect_headers(protocol="2")
         assert (await rig.core().connect(sent, "d")).refused == failures.UNSUPPORTED_PROTOCOL
-        assert rig.db.queries == 1  # only the migration table, no instances query
+        assert rig.db.queries == before  # no database call at all
 
     run(rig, work)
 
@@ -114,7 +115,7 @@ def test_last_connected_day_is_written_once_a_day() -> None:
         await core.connect(connect_headers(), "2026-12-19")
         before = rig.db.queries
         await core.connect(connect_headers(), "2026-12-19")
-        assert rig.db.queries == before  # same day: no database call
+        assert rig.db.queries == before + 2  # same day: the row check, two reads and no write
         await core.connect(connect_headers(), "2026-12-20")
         row = await lookup(rig.db, sha256_hex(TOKEN))
         assert row is not None

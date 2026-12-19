@@ -1,10 +1,14 @@
 # Migrations
 
-Plain SQL files for D1, applied in name order. Today there is one:
-`0001_instances.sql` creates `instances`, the table the Worker reads by token
-hash on every listener request and the Durable Object writes at registration.
-Only hashes are stored. Later migrations add the remaining `instances` columns and the
-`usage` and `bans` tables.
+Plain SQL files for D1, applied in name order:
+
+| File | What it adds |
+|---|---|
+| `0001_instances.sql` | `instances`, the table the Worker reads by token hash on every listener request and the Durable Object writes at registration |
+| `0002_limits_usage_bans.sql` | The rest of the `instances` columns (network hash, limit overrides, ban mirror, expiry day), the `usage` table and the `bans` table |
+| `0003_relay_counters.sql` | `relay_counters`, relay-wide counts with no instance in them |
+
+Only hashes and counts are stored.
 
 D1 is SQLite, so the same files run against the in-memory database the tests
 use (`app.core.migrations.apply_migrations`). To apply them to the local

@@ -6,6 +6,7 @@ socket and carries out the actions the logic in app.core.relay_object returns.
 
 import asyncio
 import json
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -19,14 +20,15 @@ from js import (  # type: ignore[import-not-found]
     Uint8Array,
     WebSocketPair,
 )
+from js import Request as JsRequest
 from pyodide.ffi import create_proxy, to_js  # type: ignore[import-not-found]
-from workers import DurableObject, Response, WorkerEntrypoint  # type: ignore[import-not-found]
+from workers import DurableObject, Response, WorkerEntrypoint, fetch  # type: ignore[import-not-found]
 
 from app.api.contract import contract_payload
 from app.api.health import health_payload
 from app.api.listener import resolve
 from app.api.router import Route, RouteKind, classify
-from app.config import Settings, settings_from_vars
+from app.config import Secrets, Settings, secrets_from_vars, settings_from_vars
 from app.contract import CONNECT_HEADERS
 from app.core import failures
 from app.core.connect import parse_connect
@@ -36,6 +38,7 @@ from app.core.pending import Pending, PendingTable
 from app.core.relay_object import (
     Abort,
     Action,
+    CloseAll,
     CloseCurrent,
     ClosePrevious,
     End,
@@ -47,13 +50,22 @@ from app.core.relay_object import (
     Write,
 )
 from app.core.storage import SqlKeyValue
+from app.services.admin import AdminContext
+from app.services.limits import limited_answer
+from app.services.maintenance import run_hourly
 from app.utils.log import log_event
+from app.utils.security import admin_token_ok, secret_usable
 
 JSON_HEADERS = {"content-type": "application/json"}
+CONTROL_URL = "https://relay.internal/control/refresh"
 
 
 def load_settings(env: Any) -> Settings:
     return settings_from_vars(lambda name: getattr(env, name, None))
+
+
+def load_secrets(env: Any) -> Secrets:
+    return secrets_from_vars(lambda name: getattr(env, name, None))
 
 
 def py(value: Any) -> Any:
@@ -80,6 +92,23 @@ def object_for(env: Any, token_hash: str) -> Any:
     return namespace.get(namespace.idFromName(token_hash))
 
 
+async def refresh_object(env: Any, token_hash: str) -> bool:
+    """Tell an instance's object that a ban or a limit changed. True when it answered."""
+    try:
+        init = to_js({"method": "POST"}, dict_converter=Object.fromEntries)
+        response = await object_for(env, token_hash).fetch(JsRequest.new(CONTROL_URL, init))
+    except Exception as exc:
+        log_event("admin", 500, 0, f"signal_{type(exc).__name__}")
+        raise
+    return int(response.status) == 204
+
+
+class WebhookSender:
+    async def post(self, url: str, body: bytes, headers: dict[str, str]) -> int:
+        response = await fetch(url, method="POST", headers=headers, body=body.decode("utf-8"))
+        return int(response.status)
+
+
 def attachment(ws: Any) -> dict[str, int]:
     """The epoch and next stream id kept on a socket across hibernation."""
     stored = ws.deserializeAttachment()
@@ -97,14 +126,20 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
         route = classify(request.method, urlsplit(request.url).path)
         settings = load_settings(self.env)
         match route.kind:
+            case RouteKind.ADMIN:
+                return await self.admin(request, settings)
             case RouteKind.HEALTH:
                 return json_reply(health_payload(settings.environment))
             case RouteKind.CONTRACT:
                 return json_reply(contract_payload(settings))
-            case RouteKind.CONNECT:
+            case RouteKind.CONNECT if not settings.quotas.kill_switch:
                 return await self.connect(request)
-            case RouteKind.LISTENER:
+            case RouteKind.LISTENER if not settings.quotas.kill_switch:
                 return await self.listen(request, route)
+            case RouteKind.CONNECT | RouteKind.LISTENER:
+                answer = limited_answer(time.time())
+                log_event("worker", answer.status, 0, failures.error_class(answer))
+                return reply(answer) if route.kind is RouteKind.LISTENER else refusal(answer)
             case RouteKind.METHOD_NOT_ALLOWED:
                 answer = failures.METHOD_NOT_ALLOWED
             case _:
@@ -123,11 +158,54 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
         return await object_for(self.env, sha256_hex(parsed.token)).fetch(request)
 
     async def listen(self, request: Any, route: Route) -> Any:
-        handoff = await resolve(D1Database(self.env.DB), route.token)
+        handoff = await resolve(D1Database(self.env.DB), route.token, time.time())
         if isinstance(handoff, failures.Answer):
             log_event("listener", handoff.status, 0, failures.error_class(handoff))
             return reply(handoff)
         return await object_for(self.env, handoff).fetch(request)
+
+    async def admin(self, request: Any, settings: Settings) -> Any:
+        """Answer an admin request. The token is checked before FastAPI is imported."""
+        secrets = load_secrets(self.env)
+        if not secret_usable(secrets.admin_token):
+            log_event("admin", 404, 0, "disabled")
+            return reply(failures.NOT_FOUND)
+        if not admin_token_ok(request.headers.get("authorization"), secrets.admin_token):
+            log_event("admin", 401, 0, "unauthorized")
+            return Response(
+                json.dumps({"error": "unauthorized"}),
+                status=401,
+                headers={**JSON_HEADERS, "www-authenticate": "Bearer", "cache-control": "no-store"},
+            )
+        # Deferred on purpose: FastAPI loads only once an admin request is authorized.
+        from workers import asgi
+
+        from app.api.admin.app import app
+
+        env = self.env
+        context = AdminContext(
+            db=D1Database(env.DB),
+            settings=settings,
+            secrets=secrets,
+            signal=lambda token_hash: refresh_object(env, token_hash),
+            now=time.time(),
+        )
+        response = await asgi.fetch(app, request, context)
+        log_event("admin", int(response.status), 0)
+        return response
+
+    async def scheduled(self, controller: Any, env: Any, ctx: Any) -> None:
+        """The hourly trigger. All three parameters are required by the runtime."""
+        try:
+            await run_hourly(
+                D1Database(self.env.DB),
+                load_settings(self.env),
+                load_secrets(self.env),
+                WebhookSender(),
+                time.time(),
+            )
+        except Exception as exc:
+            log_event("scheduled", 500, 0, type(exc).__name__)
 
 
 class Relay(DurableObject):  # type: ignore[misc]
@@ -138,8 +216,29 @@ class Relay(DurableObject):  # type: ignore[misc]
         def run(statement: str, params: Any) -> list[dict[str, Any]]:
             return [dict(py(row)) for row in py(sql.exec(statement, *params).toArray())]
 
-        self.core = RelayCore(SqlKeyValue(run), D1Database(env.DB), load_settings(env))
+        self.core = RelayCore(
+            SqlKeyValue(run), D1Database(env.DB), load_settings(env), secrets=load_secrets(env)
+        )
         self.pending = PendingTable()
+
+    async def arm(self) -> None:
+        """Set the object's one alarm to the earliest due job when that changed."""
+        due = self.core.alarm_to_set()
+        if due is not None:
+            await self.ctx.storage.setAlarm(int(due * 1000))
+
+    async def alarm(self, *_info: Any) -> None:
+        """The usage flush, the daily D1 check and idle expiry, whichever are due."""
+        try:
+            actions = await self.core.on_alarm(len(list(self.ctx.getWebSockets())) > 0)
+            await self.run(actions, self.core.epoch)
+            log_event("alarm", 200)
+        except Exception as exc:
+            log_event("alarm", 500, 0, type(exc).__name__)
+        try:
+            await self.arm()
+        except Exception as exc:
+            log_event("alarm", 500, 0, type(exc).__name__)
 
     async def fetch(self, request: Any) -> Any:
         route = classify(request.method, urlsplit(request.url).path)
@@ -147,6 +246,11 @@ class Relay(DurableObject):  # type: ignore[misc]
             return await self.accept(request)
         if route.kind is RouteKind.LISTENER:
             return await self.listen(request, route)
+        if route.kind is RouteKind.CONTROL:
+            actions = await self.core.refresh(len(list(self.ctx.getWebSockets())) > 0)
+            await self.run(actions, self.core.epoch)
+            await self.arm()
+            return Response(None, status=204)
         return reply(failures.NOT_FOUND)
 
     def current_socket(self) -> Any:
@@ -158,7 +262,8 @@ class Relay(DurableObject):  # type: ignore[misc]
     async def accept(self, request: Any) -> Any:
         headers = {name: request.headers.get(name) or "" for name in CONNECT_HEADERS}
         today = datetime.now(UTC).strftime("%Y-%m-%d")
-        result = await self.core.connect(headers, today)
+        client_ip = request.headers.get("cf-connecting-ip") or ""
+        result = await self.core.connect(headers, today, client_ip)
         if result.refused is not None:
             log_event("connect", result.refused.status, 0, failures.error_class(result.refused))
             return refusal(result.refused)
@@ -168,6 +273,7 @@ class Relay(DurableObject):  # type: ignore[misc]
         attach(server, result.epoch, 1)
         server.send(result.ready)
         await self.run(result.actions, result.previous_epoch, previous=previous)
+        await self.arm()
         log_event("connect", 101)
         return Response(None, status=101, web_socket=client)
 
@@ -186,6 +292,7 @@ class Relay(DurableObject):  # type: ignore[misc]
         )
         if isinstance(opened, failures.Answer):
             log_event("listener", opened.status, 0, failures.error_class(opened))
+            await self.arm()
             return reply(opened)
         assert isinstance(opened, Opened)
         epoch = int(attachment(sock)["epoch"])
@@ -194,6 +301,7 @@ class Relay(DurableObject):  # type: ignore[misc]
         item = self.pending.add(epoch, opened.id, head)
         item.release = self.on_disconnect(request, item)
         await self.run(opened.actions, epoch)
+        await self.arm()
         timeout = self.core.settings.limits.response_head_timeout_s
         done, _ = await asyncio.wait([head], timeout=timeout)
         if not done:
@@ -234,6 +342,7 @@ class Relay(DurableObject):  # type: ignore[misc]
         self.pending.resolve_head(item, failures.ORIGIN_ERROR)
         await self.finish(item, abort=True)
         await self.run(self.core.on_listener_gone(item.epoch, item.id), item.epoch)
+        await self.arm()
 
     async def run(
         self,
@@ -255,6 +364,9 @@ class Relay(DurableObject):  # type: ignore[misc]
                         sock.send(text)
                 case ClosePrevious(code, reason):
                     for ws in previous or []:
+                        ws.close(int(code), reason)
+                case CloseAll(code, reason):
+                    for ws in self.ctx.getWebSockets():
                         ws.close(int(code), reason)
                 case CloseCurrent(code, reason):
                     origin.close(code, reason)
@@ -311,18 +423,21 @@ class Relay(DurableObject):  # type: ignore[misc]
             if isinstance(message, str):
                 actions = await self.core.complete(self.core.on_text(message, epoch), epoch)
                 await self.run(actions, epoch, origin=ws)
+                await self.arm()
                 return
             size = int(message.byteLength)
             stream_id = DataView.new(message).getUint32(0, False) if size >= 4 else 0
             payload = Uint8Array.new(message, 4)
             actions = self.core.on_binary(stream_id, size, epoch)
             await self.run(actions, epoch, origin=ws, buffer=payload)
+            await self.arm()
         except Exception as exc:
             log_event("socket", 500, 0, type(exc).__name__)
 
     async def webSocketClose(self, ws: Any, code: int, reason: str, was_clean: bool) -> None:
         epoch = attachment(ws).get("epoch", -1)
         await self.run(self.core.on_socket_closed(epoch), epoch)
+        await self.arm()
 
     async def webSocketError(self, ws: Any, error: Any) -> None:
         await self.webSocketClose(ws, 1006, "", False)

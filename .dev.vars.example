@@ -1,3 +1,8 @@
 # Local settings for `pywrangler dev`. Copy to .dev.vars, which is not committed.
 # Limits and retention have defaults in backend/app/config.py and are set in wrangler.toml [vars].
 ENVIRONMENT=development
+# Secrets: placeholders only. Leave ADMIN_TOKEN out to keep the admin routes off.
+IP_HASH_SECRET=change-me-to-at-least-32-characters
+ADMIN_TOKEN=change-me-to-at-least-32-characters
+WEBHOOK_URL=
+WEBHOOK_SECRET=

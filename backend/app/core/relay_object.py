@@ -7,23 +7,30 @@ out, so audio payloads only ever move between JavaScript objects.
 import asyncio
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import wraps
 from typing import Any
 
-from app.config import Settings
-from app.contract import FORWARDED_HEADERS, HEX64, CloseCode, ErrorCode, FrameType
-from app.core import failures, frames, instances
+from app.config import NO_SECRETS, Secrets, Settings
+from app.contract import FORWARDED_HEADERS, HEX64, CloseCode, ErrorCode, FrameType, XCulvert
+from app.core import failures, frames, usage
 from app.core.connect import parse_connect
+from app.core.counters import Counters
 from app.core.database import Database
-from app.core.identity import hashes_equal, sha256_hex
+from app.core.identity import sha256_hex
+from app.core.registry import (
+    KEY_LAST_CONNECT_AT,
+    KEY_TOMBSTONE,
+    KEY_TOMBSTONED_AT,
+    Registry,
+)
+from app.core.scheduler import Job, Schedule
 from app.core.storage import KeyValue
 from app.core.streams import Stream, StreamState, StreamTable
+from app.services import limits
+from app.utils.clock import day_of
 
-KEY_SECRET_HASH = "secret_hash"
-KEY_TOMBSTONE = "tombstone"
-KEY_LAST_DAY = "last_connected_day"
 KEY_EPOCH = "epoch"
-KEY_TOKEN_HASH = "token_hash"
 MIN_STATUS = 200
 MAX_STATUS = 599
 NO_BODY_STATUSES = (204, 304)
@@ -98,13 +105,23 @@ class Abort:
 
 
 @dataclass(frozen=True)
+class CloseAll:
+    """Close every socket this object holds, current or not."""
+
+    code: int
+    reason: str
+
+
+@dataclass(frozen=True)
 class Rotate:
     """Replace the stored secret with this hash. Settled by `RelayCore.complete`."""
 
     secret_hash: str
 
 
-Action = SendText | ClosePrevious | CloseCurrent | Head | Fail | Write | End | Abort | Rotate
+Action = (
+    SendText | ClosePrevious | CloseCurrent | CloseAll | Head | Fail | Write | End | Abort | Rotate
+)
 
 
 @dataclass(frozen=True)
@@ -126,6 +143,24 @@ class Opened:
     actions: list[Action]
 
 
+# The only error classes counted, so an app cannot grow the counters with codes of its own.
+ERROR_CLASSES = (
+    frozenset(code.value for code in ErrorCode)
+    | frozenset(marker.value for marker in XCulvert)
+    | {"socket_closed", "stalled"}
+)
+
+
+def settled(method: Callable[..., list[Action]]) -> Callable[..., list[Action]]:
+    """Run `RelayCore.settle` over the actions a handler returns."""
+
+    @wraps(method)
+    def wrapper(self: RelayCore, *args: Any, **kwargs: Any) -> list[Action]:
+        return self.settle(method(self, *args, **kwargs))
+
+    return wrapper
+
+
 class RelayCore:
     def __init__(
         self,
@@ -133,14 +168,24 @@ class RelayCore:
         db: Database,
         settings: Settings,
         clock: Callable[[], float] = time.monotonic,
+        *,
+        wall: Callable[[], float] = time.time,
+        secrets: Secrets = NO_SECRETS,
     ) -> None:
         self._store = store
         self._db = db
         self.settings = settings
         self._clock = clock
+        self._wall = wall
         self._streams = StreamTable()
         self._lock = asyncio.Lock()
         self._epoch: int | None = None
+        self._registry = Registry(store, db, settings, secrets)
+        self._counters = Counters(store)
+        self._schedule: Schedule | None = None
+        self._armed: float | None = None
+        self._dirty = False
+        self._wiped = False  # storage was emptied by a purge, so nothing more is written
 
     @property
     def next_id(self) -> int:
@@ -161,6 +206,34 @@ class RelayCore:
         """True when `epoch` is the newest accepted connect. Frames from older sockets are ignored."""
         return epoch == self.epoch
 
+    @property
+    def schedule(self) -> Schedule:
+        if self._schedule is None:
+            self._schedule = Schedule.load(self._store)
+        return self._schedule
+
+    def effective(self) -> limits.Effective:
+        return limits.effective(self.settings, self._registry.overrides())
+
+    def gate(self, now: float) -> failures.Answer | None:
+        """The 429 owed to a banned or over-limit instance, or None."""
+        eff = self.effective()
+        over = self._counters.over(eff.daily_requests, eff.daily_bytes, now)
+        if self.settings.quotas.kill_switch or self._registry.banned or over:
+            return limits.limited_answer(now)
+        return None
+
+    def alarm_to_set(self) -> float | None:
+        """The time to set the alarm to when it changed since the last call, else None."""
+        due = self.schedule.next_alarm()
+        if due is None or due == self._armed:
+            return None
+        self._armed = due
+        return due
+
+    def alarm_fired(self) -> None:
+        self._armed = None
+
     async def complete(self, actions: list[Action], epoch: int) -> list[Action]:
         """Settle the actions that need storage: a `Rotate` becomes its answer."""
         return [done for action in actions for done in await self._rotate(action, epoch)]
@@ -171,77 +244,54 @@ class RelayCore:
         async with self._lock:
             if not self.is_current(epoch):
                 return []
-            stored = await self._store_secret(action.secret_hash)
+            stored = await self._registry.store_secret(action.secret_hash)
         return [SendText(frames.rotated() if stored else frames.err(ErrorCode.ROTATE_FAILED))]
 
-    async def _store_secret(self, new_hash: str) -> bool:
-        """D1 first, the object's storage last: a failure leaves what the object accepts unchanged."""
-        old_hash = self._store.get(KEY_SECRET_HASH)
-        token_hash = self._store.get(KEY_TOKEN_HASH)
-        if old_hash is None or token_hash is None or self._store.get(KEY_TOMBSTONE) == "1":
-            return False
-        try:
-            await instances.set_secret_hash(self._db, token_hash, new_hash)
-        except Exception:
-            return False
-        try:
-            self._store.put(KEY_SECRET_HASH, new_hash)
-        except Exception:
-            try:
-                await instances.set_secret_hash(self._db, token_hash, old_hash)
-            except Exception:
-                pass  # D1 stays ahead of the object, which keeps the old secret
-            return False
-        return True
-
-    async def connect(self, headers: Mapping[str, str], today: str) -> Connection:
+    async def connect(
+        self, headers: Mapping[str, str], today: str, client_ip: str = ""
+    ) -> Connection:
         """Authenticate a connect, registering the token on its first one."""
         parsed = parse_connect(headers)
         if isinstance(parsed, failures.Answer):
             return Connection(refused=parsed)
         token_hash = sha256_hex(parsed.token)
         secret_hash = sha256_hex(parsed.secret)
+        now = self._wall()
+        self._wiped = False
         async with self._lock:
-            refusal = await self._authenticate(token_hash, secret_hash, today)
+            refusal = await self._registry.authenticate(
+                token_hash, secret_hash, today, client_ip, now
+            )
+            refusal = refusal or self.gate(now)
             if refusal is not None:
                 return Connection(refused=refusal)
-            if self._store.get(KEY_TOKEN_HASH) != token_hash:
-                self._store.put(KEY_TOKEN_HASH, token_hash)
             previous = self.epoch
             self._epoch = previous + 1
             self._store.put(KEY_EPOCH, str(self._epoch))
+            self._touch_connected(now)
             actions = self._end_all()
-            self._streams.reset()
+            self._reset_streams()
             actions.append(ClosePrevious(CloseCode.REPLACED, "replaced"))
-            ready = frames.ready(self.settings.limits, self.settings.retention.idle_expiry_days)
+            ready = frames.ready(self._ready_limits(), self.settings.retention.idle_expiry_days)
             return Connection(
                 epoch=self._epoch, previous_epoch=previous, ready=ready, actions=actions
             )
 
-    async def _authenticate(
-        self, token_hash: str, secret_hash: str, today: str
-    ) -> failures.Answer | None:
-        if self._store.get(KEY_TOMBSTONE) == "1":
-            return failures.EXPIRED
-        stored = self._store.get(KEY_SECRET_HASH)
-        if stored is None:
-            row = await instances.lookup(self._db, token_hash)
-            if row is None:
-                await instances.register(self._db, token_hash, secret_hash, today)
-            elif row.tombstone:
-                self._store.put(KEY_TOMBSTONE, "1")
-                return failures.EXPIRED
-            elif not hashes_equal(row.secret_hash, secret_hash):
-                return failures.SECRET_REJECTED
-            self._store.put(KEY_SECRET_HASH, secret_hash)
-            self._store.put(KEY_LAST_DAY, today)
-            return None
-        if not hashes_equal(stored, secret_hash):
-            return failures.SECRET_REJECTED
-        if self._store.get(KEY_LAST_DAY) != today:
-            await instances.touch(self._db, token_hash, today)
-            self._store.put(KEY_LAST_DAY, today)
-        return None
+    def _ready_limits(self) -> Any:
+        return replace(self.settings.limits, max_streams=self.effective().max_streams)
+
+    def _touch_connected(self, now: float) -> None:
+        """A connect or a live socket counts as the latest connection: the idle period restarts."""
+        self._store.put(KEY_LAST_CONNECT_AT, repr(now))
+        self.schedule.set(Job.EXPIRE, now + self.settings.retention.idle_expiry_s)
+        self._schedule_checks(now)
+
+    def _schedule_checks(self, now: float) -> None:
+        timing = self.settings.timing
+        self.schedule.set_if_absent(Job.CHECK, now + timing.check_interval_s)
+        if self._registry.degraded:
+            self.schedule.set(Job.CHECK, min(self.schedule.due[Job.CHECK], now + timing.retry_s))
+        self.schedule.save(self._store)
 
     def open_stream(
         self,
@@ -252,16 +302,62 @@ class RelayCore:
         client_ip: str,
         socket_open: bool,
     ) -> Opened | failures.Answer:
-        """Give a listener request a stream id and its `req` frame, or the offline answer."""
-        if not socket_open:
-            return failures.OFFLINE
-        if len(self._streams) >= self.settings.limits.max_streams:
-            return failures.LIMITED
+        """Give a listener request a stream id and its `req` frame, or the answer to send instead."""
+        now = self._wall()
+        refusal = self.gate(now)
+        if refusal is None and not socket_open:
+            refusal = failures.OFFLINE
+        if refusal is None and len(self._streams) >= self.effective().max_streams:
+            refusal = failures.LIMITED
+        if refusal is not None:
+            self._count_error(failures.error_class(refusal), now)
+            return refusal
         stream = self._streams.open(method)
+        self._counters.request(now)
+        self._counters.streams_changed(len(self._streams), now)
+        self._dirty = True
         headers = frames.forwarded_headers(get_header, FORWARDED_HEADERS)
         text = frames.req(stream.id, method, path, query, headers, client_ip)
+        self._note_traffic(now)
         return Opened(stream.id, [SendText(text)])
 
+    def _count_error(self, error_class: str, now: float) -> None:
+        self._counters.count_error(error_class if error_class in ERROR_CLASSES else "other", now)
+        self._note_traffic(now)
+
+    def _note_traffic(self, now: float) -> None:
+        """Make sure a flush is due once there is something to write."""
+        if self._counters.has_pending() and Job.FLUSH not in self.schedule.due:
+            self.schedule.set(Job.FLUSH, now + self.settings.timing.flush_interval_s)
+            self.schedule.save(self._store)
+
+    def _close(self, stream_id: int, cancelled: bool = False) -> None:
+        self._streams.close(stream_id, cancelled=cancelled)
+        self._counters.streams_changed(len(self._streams), self._wall())
+        self._dirty = True
+
+    def _reset_streams(self) -> None:
+        self._streams.reset()
+        self._counters.streams_changed(0, self._wall())
+        self._dirty = True
+
+    def settle(self, actions: list[Action]) -> list[Action]:
+        """Save counters after a stream ended, count failures and close an over-limit socket."""
+        now = self._wall()
+        for action in actions:
+            if isinstance(action, Fail):
+                self._count_error(failures.error_class(action.answer), now)
+            elif isinstance(action, Abort):
+                self._count_error(action.error if action.error in ERROR_CLASSES else "other", now)
+        if self._dirty:
+            self._dirty = False
+            self._counters.save()
+        closing = any(isinstance(action, CloseAll) for action in actions)
+        if not closing and not len(self._streams) and self.gate(now) is not None:
+            actions = [*actions, CloseAll(CloseCode.LIMITED, "limited")]
+        return actions
+
+    @settled
     def on_text(self, text: str, epoch: int | None = None) -> list[Action]:
         """Handle a text frame from the app. A frame from a socket that is not current is dropped."""
         if epoch is not None and not self.is_current(epoch):
@@ -285,6 +381,7 @@ class RelayCore:
             case _:
                 return []
 
+    @settled
     def on_binary(self, stream_id: int, size: int, epoch: int | None = None) -> list[Action]:
         """Handle a binary frame of `size` total bytes. The payload itself is never seen."""
         if epoch is not None and not self.is_current(epoch):
@@ -305,8 +402,20 @@ class RelayCore:
         if stream.received == stream.drained:
             stream.progress_at = self._clock()
         stream.received += payload
+        now = self._wall()
+        self._counters.add_bytes(payload, now)
+        self._note_traffic(now)
+        if self._counters.totals(now)[1] >= self.effective().daily_bytes:
+            return self._cut_off()
         return [Write(stream_id, payload)]
 
+    def _cut_off(self) -> list[Action]:
+        """The instance passed its byte limit: end every stream and close the socket."""
+        actions = self._end_all()
+        self._reset_streams()
+        return [*actions, CloseAll(CloseCode.LIMITED, "limited")]
+
+    @settled
     def on_drained(self, epoch: int, stream_id: int, nbytes: int) -> list[Action]:
         """Bytes reached the listener. Acks at the interval, or when the app could be out of window."""
         stream = self._streams.get(stream_id) if self.is_current(epoch) else None
@@ -332,47 +441,158 @@ class RelayCore:
             return limit  # nothing waits on the listener, so the app is the idle side
         return max(0.0, limit - (self._clock() - stream.progress_at))
 
+    @settled
     def on_stalled(self, epoch: int, stream_id: int) -> list[Action]:
         """The listener drained nothing for the stall timeout: cancel the stream and abort it."""
         stream = self._streams.get(stream_id)
         if stream is None or self.stall_delay(epoch, stream_id) != 0.0:
             return []
-        self._streams.close(stream_id, cancelled=True)
+        self._close(stream_id, cancelled=True)
         return [
             SendText(frames.cancel(stream_id)),
             Abort(stream_id, stream.status, stream.received, "stalled"),
         ]
 
+    @settled
     def on_listener_gone(self, epoch: int, stream_id: int) -> list[Action]:
         """The listener disconnected: tell the app to stop that one stream."""
         if not self.is_current(epoch) or stream_id not in self._streams:
             return []
-        self._streams.close(stream_id, cancelled=True)
+        self._close(stream_id, cancelled=True)
         return [SendText(frames.cancel(stream_id))]
 
+    @settled
     def on_head_timeout(self, epoch: int, stream_id: int) -> list[Action]:
         """No `res` arrived in time: tell the app and answer the listener 504."""
         stream = self._streams.get(stream_id) if self.is_current(epoch) else None
         if stream is None or stream.state is not StreamState.OPEN:
             return []
-        self._streams.close(stream_id, cancelled=True)
+        self._close(stream_id, cancelled=True)
         return [
             SendText(frames.err(ErrorCode.TIMEOUT, stream_id)),
             Fail(stream_id, failures.TIMEOUT),
         ]
 
+    @settled
     def on_internal_error(self, epoch: int, stream_id: int) -> list[Action]:
         """The relay failed on one stream: tell the app and end that response only."""
         stream = self._streams.get(stream_id) if self.is_current(epoch) else None
         return [] if stream is None else self._order_error(stream)
 
+    @settled
     def on_socket_closed(self, epoch: int) -> list[Action]:
         """The current socket went away: end every stream on it."""
         if not self.is_current(epoch):
             return []
         actions = self._end_all()
-        self._streams.reset()
+        self._reset_streams()
+        now = self._wall()
+        self._touch_connected(now)  # the idle period runs from the moment the socket closed
         return actions
+
+    async def on_alarm(self, socket_open: bool) -> list[Action]:
+        """Run every job that is due. A job that fails is tried again after `retry_s`."""
+        now = self._wall()
+        self.alarm_fired()
+        actions: list[Action] = []
+        async with self._lock:
+            for job in self.schedule.due_jobs(now):
+                try:
+                    actions += await self._run_job(job, now, socket_open)
+                except Exception:
+                    self.schedule.set(job, now + self.settings.timing.retry_s)
+            if not self._wiped and (self._store.get(KEY_TOMBSTONE) != "1" or self.schedule.due):
+                self.schedule.save(self._store)
+        return actions
+
+    async def _run_job(self, job: Job, now: float, socket_open: bool) -> list[Action]:
+        match job:
+            case Job.FLUSH:
+                await self._flush(now)
+            case Job.CHECK:
+                return await self._check(now, socket_open)
+            case Job.EXPIRE:
+                await self._expire(now, socket_open)
+            case Job.PURGE:
+                await self._purge(now)
+        return []
+
+    async def _flush(self, now: float) -> None:
+        token_hash = self._registry.token_hash
+        flush = self._counters.take(now)
+        if flush is not None and token_hash is not None:
+            await usage.write(self._db, token_hash, flush)
+            self._counters.commit(flush)
+        self.schedule.clear(Job.FLUSH)
+        self._note_traffic(now)
+
+    async def _check(self, now: float, socket_open: bool) -> list[Action]:
+        token_hash = self._registry.token_hash
+        timing = self.settings.timing
+        if token_hash is None or self._registry.tombstoned:
+            self.schedule.clear(Job.CHECK)
+            return []
+        refusal = await self._registry.reconcile(
+            token_hash, day_of(now), None, connected=socket_open
+        )
+        wait = timing.retry_s if self._registry.degraded else timing.check_interval_s
+        self.schedule.set(Job.CHECK, now + wait)
+        if socket_open:
+            self._store.put(KEY_LAST_CONNECT_AT, repr(now))
+            self.schedule.set(Job.EXPIRE, now + self.settings.retention.idle_expiry_s)
+        if refusal is not None:
+            return [CloseAll(CloseCode.EXPIRED, "expired")]
+        return self._close_if_gated(now, socket_open)
+
+    def _close_if_gated(self, now: float, socket_open: bool) -> list[Action]:
+        if socket_open and self.gate(now) is not None:
+            return [CloseAll(CloseCode.LIMITED, "limited")]
+        return []
+
+    async def _expire(self, now: float, socket_open: bool) -> None:
+        """Delete a registration that has not connected for the idle period, keeping a tombstone."""
+        if socket_open:
+            self._touch_connected(now)  # a connected instance is never idle
+            return
+        last = self._store.get(KEY_LAST_CONNECT_AT)
+        due = float(last) + self.settings.retention.idle_expiry_s if last else now
+        if now < due:
+            self.schedule.set(Job.EXPIRE, due)
+            return
+        try:
+            await self._flush(now)
+        except Exception:
+            pass  # the counts of an address that is going away are not worth holding it open
+        await self._registry.expire(day_of(now), now)
+        self._counters = Counters(self._store)
+        self._schedule = Schedule({})
+        days = self.settings.retention.tombstone_retention_days
+        if days is not None:
+            self._schedule.set(Job.PURGE, now + days * 86400)
+
+    async def _purge(self, now: float) -> None:
+        days = self.settings.retention.tombstone_retention_days
+        at = self._store.get(KEY_TOMBSTONED_AT)
+        if days is None or at is None:
+            self.schedule.clear(Job.PURGE)
+            return
+        due = float(at) + days * 86400
+        if now < due:
+            self.schedule.set(Job.PURGE, due)
+            return
+        await self._registry.purge()
+        self._schedule = Schedule({})
+        self._wiped = True
+
+    async def refresh(self, socket_open: bool) -> list[Action]:
+        """An operator changed a ban or a limit: re-read D1 and close the socket if now limited."""
+        now = self._wall()
+        async with self._lock:
+            token_hash = self._registry.token_hash
+            if token_hash is None or self._registry.tombstoned:
+                return []
+            await self._registry.reconcile(token_hash, day_of(now), None, connected=False)
+            return self._close_if_gated(now, socket_open)
 
     def _on_res(self, frame: dict[str, Any]) -> list[Action]:
         stream_id = frame["id"]
@@ -384,7 +604,7 @@ class RelayCore:
         status = frame["status"]
         headers = frame["headers"]
         if not (MIN_STATUS <= status <= MAX_STATUS) or not isinstance(headers, dict):
-            self._streams.close(stream_id, cancelled=True)
+            self._close(stream_id, cancelled=True)
             return [
                 SendText(frames.err(ErrorCode.INTERNAL, stream_id)),
                 Fail(stream_id, failures.ORIGIN_ERROR),
@@ -401,7 +621,7 @@ class RelayCore:
             return self._unknown(stream_id)
         if stream.state is StreamState.OPEN:
             return self._order_error(stream)
-        self._streams.close(stream_id)
+        self._close(stream_id)
         return [End(stream_id, stream.status, stream.received)]
 
     def _on_app_err(self, frame: dict[str, Any]) -> list[Action]:
@@ -413,7 +633,7 @@ class RelayCore:
         code = frame["code"]
         known = code if code in {c.value for c in ErrorCode} else "app_error"
         action = self._finish_failed(stream, known)
-        self._streams.close(stream.id)
+        self._close(stream.id)
         return [action]
 
     def _finish_failed(self, stream: Stream, error: str) -> Action:
@@ -445,7 +665,7 @@ class RelayCore:
     def _end_with_err(self, stream: Stream, code: ErrorCode) -> list[Action]:
         """Send the app `err` for one stream and end it. Its frames still in flight are dropped."""
         action = self._finish_failed(stream, code.value)
-        self._streams.close(stream.id, cancelled=True)
+        self._close(stream.id, cancelled=True)
         return [SendText(frames.err(code, stream.id)), action]
 
     def _protocol_error(self) -> list[Action]:

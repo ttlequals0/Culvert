@@ -35,11 +35,42 @@ jobs:
           version: ">=0.13.4"
           python-version: "3.14"
       - run: uv sync --locked
+      - name: Resolve the Worker packages into pylock.toml
+        run: uv run pywrangler sync --force
       - run: uv run python scripts/smoke_worker.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worker-lock
+          path: pylock.toml
+          overwrite: true
+          retention-days: 7  # a deploy re-run after this fails at the download
+          if-no-files-found: error
+
+  lock:
+    name: Worker lock check
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: ">=0.13.4"
+          python-version: "3.14"
+      - run: uv sync --locked
+      - uses: actions/download-artifact@v4
+        with:
+          name: worker-lock
+          path: ${{ runner.temp }}/tested
+      - name: Sync on a fresh runner and compare with the tested lock
+        run: |
+          cp "$RUNNER_TEMP/tested/pylock.toml" pylock.toml
+          uv run pywrangler sync --force
+          uv run python scripts/compare_lock.py "$RUNNER_TEMP/tested/pylock.toml" pylock.toml
 
   deploy:
     name: Migrate and deploy
-    needs: [checks, smoke]
+    needs: [checks, smoke, lock]
     # CULVERT_DEPLOY_ENABLED stays unset until the database, secrets and zone are set up (migrations/README.md).
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CULVERT_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
@@ -58,6 +89,15 @@ jobs:
           version: ">=0.13.4"
           python-version: "3.14"
       - run: uv sync --locked
+      - uses: actions/download-artifact@v4
+        with:
+          name: worker-lock
+      - name: Sync and compare with the tested lock before any production step
+        run: |
+          test -s pylock.toml
+          cp pylock.toml "$RUNNER_TEMP/tested.toml"
+          uv run pywrangler sync --force
+          uv run python scripts/compare_lock.py "$RUNNER_TEMP/tested.toml" pylock.toml
       - name: Record the live Worker version
         id: previous
         run: uv run python scripts/deploy_rollback.py record

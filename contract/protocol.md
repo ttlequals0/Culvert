@@ -24,7 +24,8 @@ Outcomes of the upgrade:
 | 401 | `secret_rejected` | The secret does not match the registered hash. |
 | 410 | `expired` | The token is tombstoned and can never be registered again. |
 | 426 | `protocol` | The relay does not support the protocol number. |
-| 429 | `limited` | The instance is banned or over a limit, or registration is rate limited. `Retry-After` is set. |
+| 429 | `limited` | The instance is banned or over a limit, registration from its network is rate limited, or the operator's kill switch is on. `Retry-After` is the seconds to the next UTC midnight, when daily limits reset. |
+| 5xx | none | The relay cannot serve the connect: a platform failure, or a relay that is not set up to register instances. The app retries with backoff. |
 
 An unseen token registers on its first authenticated connect (trust on first use): the relay stores the hash of the secret and answers 101. A later connect for the same token must present the same secret. One socket per token: a new authenticated connect closes the previous socket with 4001.
 
@@ -35,9 +36,9 @@ An unseen token registers on its first authenticated connect (trust on first use
 | 1000 | app | Normal close, on disable or shutdown. |
 | 1001 | relay | Reserved for a relay that is going away. This relay never sends it: a Worker cannot send a close frame when it is redeployed, and a Durable Object that is evicted drops its sockets the same way, so the app sees a connection that ends with no close code. The app reconnects with exponential backoff and jitter on that, as it would on 1001. |
 | 4001 | relay | Replaced by a newer connection for the same token. |
-| 4002 | relay | Banned or over a limit. Defined, and not sent until the relay's limits are built. |
+| 4002 | relay | Banned or over a limit. Sent when the instance passes its daily byte limit mid-stream, when its last open stream ends over the daily request limit, and when an operator bans it or lowers a limit it has already passed. A connect right after gets 429. |
 | 4003 | relay | Protocol error, sent after an `err` frame with no `id`. |
-| 4004 | relay | The address expired. Defined, and not sent until idle expiry is built. |
+| 4004 | relay | The address expired while the socket was open: the relay's record of it was marked expired by an operator, and the daily check found out. An instance that is connected is never idle, so the idle period alone never sends this. A connect right after gets 410. |
 
 ## Keepalive
 
@@ -218,7 +219,7 @@ An `err` from the app with an `id` other than `origin_error`, including a code a
 | Token never registered | 404 | none | Answered by the Worker, no socket involved |
 | Token tombstoned | 410 | `expired` | Answered by the Worker |
 | Registered, socket down | 503 | `offline` | `Retry-After: 300` |
-| Banned, over a limit, or `maxStreams` streams already open | 429 | `limited` | `Retry-After` |
+| Banned, over a daily limit, or `maxStreams` streams already open | 429 | `limited` | `Retry-After`: seconds to the daily reset for a ban or a daily limit, 5 for the stream limit |
 | No `res` within 30 seconds | 504 | `timeout` | |
 | App sent `err` before `res` | 502 | `origin_error` | |
 | Method other than GET or HEAD | 405 | none | |
@@ -238,11 +239,16 @@ The relay reports its limits in `ready`. The defaults:
 | `windowBytes` | 4194304 (4 MiB) |
 | `chunkBytes` | 262144 (256 KiB) |
 | `idleExpiryDays` | 90 |
+| Daily requests per instance | 2000, provisional |
+| Daily bytes per instance | 2 GiB, provisional |
+| Registrations per network per day | 5, provisional |
 | Time to `res` | 30 seconds |
 | Ack interval | 1048576 bytes (1 MiB) drained |
 | Stall timeout | 60 seconds |
 
-The window, chunk and stream limits are served at `GET /v1/contract`. The relay refuses to start with a `chunkBytes` or an ack interval larger than `windowBytes`.
+The window, chunk and stream limits are served at `GET /v1/contract`. The daily numbers are placeholders until the load test and are not part of the contract: an operator can change them, and a relay can give one instance different values. `ready` reports the stream limit that applies to that instance.
+
+The daily limits count from the Durable Object's own counters and reset at UTC midnight. They are best effort: a stream that the platform cuts off before it ends is not counted, and an instance may pass a limit by up to one frame before the relay reacts. A listener over a limit gets 429 with `Retry-After` until the reset. The idle period runs from the last moment the instance was connected: a connect, or the socket closing, restarts it, and a socket that stays open is never idle. An expired address answers 410 to listeners and to a connect, and cannot be registered again. The relay refuses to start with a `chunkBytes` or an ack interval larger than `windowBytes`.
 
 The stall timeout is a relay setting and is not reported in `ready`. A stream is stalled when bytes wait to drain to the listener and none has drained for that long. The relay then sends `cancel`, aborts the response and frees the slot. A stream that drains, however slowly, is not stalled, and neither is one whose app has nothing more to send.
 

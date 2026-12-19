@@ -8,6 +8,16 @@ has its own version, in `contract/README.md`.
 
 ### Added
 
+- Daily limits per instance. Requests and bytes are counted in the instance's Durable Object and reset at UTC midnight. Over a limit, a listener or a connect gets 429 `limited` with `Retry-After` set to the seconds to the reset, and a live socket is closed with 4002: at once for bytes, and when its last stream ends for requests. The numbers are the `DAILY_REQUESTS` and `DAILY_BYTES` vars, provisional until the load test, and an operator can override them and the stream limit per instance. `ready` reports the stream limit that applies.
+- A registration limit per network (`REGISTRATIONS_PER_IP_DAY`) and a kill switch (`KILL_SWITCH`) that makes the Worker answer every listener request and connect with 429 without waking an object. Networks are stored only as an HMAC under the `IP_HASH_SECRET` secret, with an IPv6 address cut to its /48, the same rule as AdSieve. Outside development the relay refuses to register a new instance with 503 when that secret is missing.
+- Idle expiry. A registration that has not been connected for `IDLE_EXPIRY_DAYS` expires with a tombstone in D1 and in the object, and its secret hash and network hash are dropped. An instance with a socket open is never idle. A tombstoned address answers 410 to listeners and to a connect and cannot be registered again, and an address that expires while its socket is open closes the socket with 4004. `TOMBSTONE_RETENTION_DAYS` lets an operator drop old tombstones.
+- D1 and each object repair each other. An object checks its D1 row on every connect and once a day, and rewrites a missing row or a stale secret hash from its own storage. It adopts a tombstone, a ban and limit overrides from D1, and writes back a tombstone that D1 lost at the next connect. A D1 row deleted while a socket is open is back within a day, and listeners get 404 until then.
+- One alarm per object runs the hourly usage flush, the daily check and idle expiry. The flush writes only when there was traffic, so no listener request writes to D1. Usage keeps request count, bytes, active seconds and peak streams per instance per day for `USAGE_RETENTION_DAYS`, and the relay counts errors by class with no instance in them.
+- The admin API under `/admin/v1`, described by the generated `contract/admin-openapi.json`: per-instance limit overrides, bans and unbans by token hash or network hash, a ban from a reported feed address that stores only the token hash, health and metrics. It needs the `ADMIN_TOKEN` secret and answers 404 without it. FastAPI is imported only when an authorized admin request arrives. A ban reaches the instance's object, which closes its socket with 4002.
+- Operator webhooks on an hourly trigger, signed like MinusPod's and AdSieve's, for a daily cap passing 80 percent, a cap reached, a spike in registrations and instances over their own limit. Payloads hold counts only. A relay with no `WEBHOOK_URL` sends nothing, and each event goes out at most five times an hour.
+- The smoke test also covers limits, bans, expiry, self-heal, the kill switch, an unconfigured relay and a signed webhook. It checks that a ban from a feed address leaves only a hash in D1.
+- A CI job compares the Worker packages a fresh sync resolves with the ones the smoke test ran, and the deploy job repeats the comparison before it touches production.
+
 - The relay enforces the flow-control window: a binary frame that would take a stream past `windowBytes` unacknowledged is dropped, the app gets `err` `window_exceeded` with the stream id, and the response is aborted. Frames still in flight for an id the relay ended are dropped without an error.
 - A stream whose listener drains nothing for 60 seconds while bytes wait for it is ended: the app gets `cancel`, the response is aborted and the slot is free again. The timeout is the `STALL_TIMEOUT_S` var.
 - Secret rotation. `rotate` replaces the stored secret hash in D1 and then in the Durable Object, and the relay answers `rotated`. After that only the new secret connects. A malformed secret, or a write that fails, gets `err` `rotate_failed`, the old secret stays valid and the socket stays open.
@@ -34,6 +44,7 @@ has its own version, in `contract/README.md`.
 
 ### Changed
 
+- The relay sends close codes 4002 and 4004 and answers a connect with `429 limited`. The contract version stays 0.1.0, because the codes and statuses were already specified.
 - The relay sends an `ack` when fewer than one chunk of window is left by its own count, as well as every 1 MiB drained, so a body shorter than the interval, or the tail of a longer one, cannot leave the app waiting.
 - The relay never sends close code 1001, because a Worker redeploy or an evicted object ends the socket without a close frame. The app treats a close with no code like 1001.
 - An `err` from the app with a code the relay does not know ends that stream like `origin_error`.

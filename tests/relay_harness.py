@@ -5,6 +5,7 @@ import json
 import sqlite3
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from app.api.listener import resolve
@@ -17,6 +18,7 @@ from app.core.migrations import apply_migrations
 from app.core.relay_object import (
     Abort,
     Action,
+    CloseAll,
     CloseCurrent,
     ClosePrevious,
     Connection,
@@ -31,6 +33,7 @@ from app.core.relay_object import (
 from app.core.storage import SqlKeyValue
 
 Event = tuple[Any, ...]
+NOON = datetime(2026, 12, 19, 12, 0, tzinfo=UTC).timestamp()
 
 
 @dataclass
@@ -68,6 +71,7 @@ class Harness:
         self.listeners: dict[int, Listener] = {}
         self.events: deque[Event] = deque()
         self.today = "2026-12-19"
+        self.now = NOON  # the wall clock every object reads
         self._tokens: dict[str, str] = {}
 
     async def setup(self) -> None:
@@ -78,7 +82,7 @@ class Harness:
             connection = sqlite3.connect(":memory:")
             connection.row_factory = sqlite3.Row
             store = SqlKeyValue(sql_runner(connection))
-            self.cores[token_hash] = RelayCore(store, self.db, self.settings)
+            self.cores[token_hash] = RelayCore(store, self.db, self.settings, wall=lambda: self.now)
             self.socks[token_hash] = []
         return self.cores[token_hash]
 
@@ -109,6 +113,10 @@ class Harness:
                     self.events.append(("text", current.conn, json.loads(text)))
                 case ClosePrevious(code):
                     for sock in self.open_socks(token_hash)[:-1]:
+                        sock.open = False
+                        self.events.append(("close", sock.conn, code))
+                case CloseAll(code):
+                    for sock in self.open_socks(token_hash):
                         sock.open = False
                         self.events.append(("close", sock.conn, code))
                 case CloseCurrent(code):
@@ -145,7 +153,7 @@ class Harness:
             self.respond(0, 405, {}, b"")
             return None
         assert route.kind is RouteKind.LISTENER
-        handoff = await resolve(self.db, route.token)
+        handoff = await resolve(self.db, route.token, self.now)
         if isinstance(handoff, failures.Answer):
             self.respond(0, handoff.status, handoff.headers, b"")
             return None

@@ -33,7 +33,7 @@ def test_the_checks_job_runs_the_one_ci_script() -> None:
 
 def test_deploy_waits_for_checks_and_smoke_and_runs_only_on_enabled_pushes_to_main() -> None:
     deploy = jobs()["deploy"]
-    assert deploy["needs"] == ["checks", "smoke"]
+    assert deploy["needs"] == ["checks", "smoke", "lock"]
     condition = deploy["if"]
     assert "github.event_name == 'push'" in condition
     assert "github.ref == 'refs/heads/main'" in condition
@@ -79,3 +79,12 @@ def test_no_job_deploys_from_a_pull_request() -> None:
     for name in jobs():
         if name != "deploy":
             assert not any("pywrangler deploy" in r or "--remote" in r for r in runs(name)), name
+
+
+def test_the_lock_the_smoke_test_ran_is_compared_on_a_fresh_runner_and_before_deploy() -> None:
+    assert any("pywrangler sync --force" in r for r in runs("smoke"))
+    assert any("compare_lock.py" in r for r in runs("lock"))
+    steps = runs("deploy")
+    assert next(i for i, r in enumerate(steps) if "compare_lock.py" in r) < next(
+        i for i, r in enumerate(steps) if "deploy_rollback.py record" in r
+    )

@@ -46,6 +46,12 @@ def test_migration_creates_instances_with_only_hashes() -> None:
         "registered_day",
         "last_connected_day",
         "tombstone",
+        "last_ip_hash",
+        "streams_override",
+        "daily_requests_override",
+        "daily_bytes_override",
+        "banned",
+        "tombstoned_day",
     ]
 
 

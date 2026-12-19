@@ -88,9 +88,11 @@ All remote URLs stay under 255 characters. Pocket Casts has a known, unfixed pro
 ### 3.3 Expiry
 
 - A registration that has not connected for `IDLE_EXPIRY_DAYS` (default 90) is deleted by a Durable Object alarm.
-- A tombstone of the token hash stays. A tombstoned token cannot be registered again and answers 410. Without the tombstone, anyone holding an old feed URL could claim the address.
-- Daily usage counters are dropped after `USAGE_RETENTION_DAYS` (default 30).
-- `TOMBSTONE_RETENTION_DAYS` defaults to keeping tombstones.
+- "Last connected" is the last moment a socket was open: a connect sets it, the socket closing sets it, and the daily alarm sets it while a socket is open. An instance with a socket open is never idle, however long the socket lives, and the idle period starts when the socket closes. The object keeps this time in its own storage. D1 keeps only the last-connected day, which a connect or the daily check while connected refreshes, so it is for the admin routes and not for expiry.
+- On expiry the object writes the tombstone to D1 first and to its own storage last, drops everything else it holds and blanks the secret hash and the network hash in D1. The token hash and the tombstone stay. A tombstoned token cannot be registered again and answers 410. Without the tombstone, anyone holding an old feed URL could claim the address.
+- An address that expires while its socket is open, because an operator tombstoned the D1 row, closes the socket with 4004 at the next daily check.
+- Daily usage counters are dropped after `USAGE_RETENTION_DAYS` (default 30) by the hourly trigger.
+- `TOMBSTONE_RETENTION_DAYS` defaults to keeping tombstones. When it is set, the object's alarm deletes the tombstone, in D1 and in its own storage, that many days after expiry, and the address can be claimed again.
 - The relay reports the idle expiry at `/v1/contract`, so MinusPod shows the real number.
 
 ### 3.4 Second copy in D1
@@ -100,6 +102,9 @@ All remote URLs stay under 255 characters. Pocket Casts has a known, unfixed pro
 - D1 is on the listener path (section 2), so a missing row means 404 for that instance's listeners until the row is back. The Durable Object checks its D1 row on every connect and on a daily alarm, and writes it back if missing, so a D1 restore heals itself.
 - Either store can be lost without opening a takeover window. Only hashes are stored in both.
 - Rotation writes D1 first and the Durable Object's storage last. The Durable Object's hash is what a connect checks while its storage exists, so it changes only once D1 already holds the new one, and a failed rotation never changes what the relay accepts. If the storage write fails after D1 succeeded, the relay writes the old hash back to D1 and answers `rotate_failed`. If that write-back fails too, D1 is ahead of the Durable Object, which keeps the old secret; the connect-time D1 check (C-6.3) rewrites D1 from the Durable Object. `rotated` is sent only after both writes. A malformed secret is `rotate_failed` and writes nothing.
+- Which store wins is fixed per field. The object's storage wins for the secret hash and the registration day: a row that differs is rewritten from the object. A tombstone in either store wins over its absence in the other, because it only ever makes the relay stricter. D1 wins for bans and limit overrides, which an operator sets there, so the object adopts them at each connect and daily check. A missing row is rewritten from the object, with the ban state read from the `bans` table.
+- A D1 failure during the connect-time check does not refuse an instance whose object has its storage: the object is authoritative, and the daily check moves up to a retry interval. A first registration, with empty storage, needs D1 and fails without it.
+- An object whose storage and D1 row are both gone has nothing to compare with and registers the next connect as new. Only a tombstone survives such a loss, and only while one of the two stores holds it.
 
 ## 4. Wire protocol, version 1
 
@@ -213,10 +218,14 @@ The Worker rejects any path that is not one of the shapes MinusPod's feed routes
 
 ### 5.3 Admin API
 
-- Limits: per-instance overrides for streams, daily bytes and daily requests, and a global kill switch.
-- Bans: ban and unban by token hash or IP hash, or from a reported feed URL. That route takes the URL, hashes the token in it and stores only the hash.
-- Health: relay up, connected instance count, error rates by class.
-- Metrics: totals for requests, bytes and Durable Object duration against the plan caps, and a list of instances by usage.
+The routes live under `/admin/v1`, take `Authorization: Bearer <ADMIN_TOKEN>` and are documented in `contract/admin-openapi.json`, which is generated from the FastAPI app and never edited by hand. A token under 32 characters, or none, turns the routes off: they answer 404 as if absent. A wrong or missing token is 401. Both answers come from the Worker before FastAPI is imported, so an unauthorized request costs no import.
+
+- Limits: `PUT /instances/{tokenHash}/limits` sets per-instance overrides for streams, daily requests and daily bytes. `GET /limits` shows the defaults and the kill switch. The kill switch is the `KILL_SWITCH` Worker var, not an admin write: the Worker has to read it on every listener request, the only database call allowed there is the primary-key read, and a Worker cannot enumerate Durable Objects to tell live sockets about a runtime flag. Flipping the var redeploys the Worker, which already ends every socket.
+- Bans: ban and unban by token hash or by network hash, or from a reported feed URL. That route takes the URL in the request body, hashes the token in it and stores only the hash. It never stores or logs the URL, the path or the key, and a validation failure does not echo the input. A reason is free text up to 200 characters and may not contain an address or a long hex value.
+- Health: the relay's version, instances seen today, instances with traffic today and the day's error counts by class with each as a percentage of the listener requests that reached an object. There is no live socket count: a Durable Object cannot be enumerated, and writing at every connect and disconnect would spend the D1 write cap. "Seen today" counts instances whose last-connected day is today, which a connect or the daily check while connected sets.
+- Metrics: totals for requests, bytes and Durable Object duration against the plan caps, and the busiest instances by usage today. The totals are read from the `usage` table, so they lag by up to the flush interval, and the duration, request and write figures are estimates (section 5.8).
+
+A ban or a limit change is written to D1 and then pushed to that instance's Durable Object by name, since the object is named by the token hash. The object re-reads D1, closes its socket with 4002 if the instance is now limited, and keeps a ban flag of its own. If the push fails the D1 change holds: the Worker answers a banned token 429 from its row, and the object adopts the change at its next connect or daily check. A network ban reaches the instances whose last connect came from that network.
 
 Metrics lag by up to an hour. Limit enforcement is immediate, because it happens inside each Durable Object.
 
@@ -237,6 +246,9 @@ D1, three tables. The Worker reads `instances` by token hash on every listener r
 - A ban by token hash is also set as a flag in that instance's Durable Object.
 - D1 has point-in-time restore, 7 days on the free plan. A daily export to B2, as AdSieve does, is optional, because nothing in D1 is irreplaceable.
 - Never stored anywhere: route token, instance secret, slug key, paths, slug hashes, query strings, feed keys, listener IPs, user agents, show or episode identifiers.
+- The `instances` table also carries a ban mirror and the day of expiry. The ban lives in `bans`; the column lets the Worker answer a banned token 429 from the row it already reads, without waking an object.
+- A fourth table, `relay_counters`, holds relay-wide counts with no instance in them: errors by class per day, and the operator notices sent per hour.
+- Each Durable Object also keeps its counters, schedule and last-connected time in its own storage.
 
 ### 5.5 Limits
 
@@ -244,11 +256,14 @@ Free plan caps fail for the whole account at once, so per-instance caps exist fr
 
 - Concurrent streams per instance: 8.
 - A stream whose listener drains nothing for 60 seconds is ended (`STALL_TIMEOUT_S`), so a stuck listener cannot hold a slot.
-- Per-instance daily request and byte thresholds, set by Worker vars.
-- Registration rate limit per source IP hash. The hash is salted, and an IPv6 address is cut to its /48 first, as in AdSieve, so one network counts once.
+- Per-instance daily request and byte thresholds, set by the `DAILY_REQUESTS` and `DAILY_BYTES` Worker vars, with per-instance overrides in `instances`.
+- Registration rate limit per source IP hash, `REGISTRATIONS_PER_IP_DAY`. It counts instances registered today whose latest connect came from the network, so it needs no table of its own. The hash is salted with the `IP_HASH_SECRET` Worker secret, and an IPv6 address is cut to its /48 first, as in AdSieve, so one network counts once. An IPv4-mapped IPv6 address counts as the IPv4 address.
+- A global kill switch, the `KILL_SWITCH` var. While it is true the Worker answers every listener request and connect with 429 and wakes no object.
 - Limits are best effort. An ID is free to regenerate, with the IP hash as the backstop.
+- Over a limit, a listener gets 429 `limited` with `Retry-After` set to the seconds to the next UTC midnight. A connect gets the same. A live socket is closed with 4002: at once when its bytes pass the daily limit, so a stream can be cut, and once its last stream ends when its requests pass the daily limit, so a running stream is never cut for a request count. Per-instance counters live in the object, reset at the day boundary and are saved once per finished stream. An object evicted mid-stream loses that stream's counts, so an instance can overshoot by a stream, and a frame in flight can pass the byte limit by one chunk.
+- The relay refuses to register a new instance outside development when `IP_HASH_SECRET` is missing or under 32 characters, with 503. AdSieve fails closed the same way, for every write and in every environment. Culvert refuses only the registration, because an instance that is already registered can still be served without the hash; it stops recording the network. In development the hash is skipped, with no network ban and no registration limit, so a local run needs no secret. The environment is the `ENVIRONMENT` var, which `wrangler.toml` sets to `production`.
 
-**OPEN 5b**: default values for the daily thresholds and the registration rate limit. Set after the load test.
+**OPEN 5b**: default values for the daily thresholds and the registration rate limit. Set after the load test. Until then the shipped defaults are provisional placeholders chosen to be conservative: 2000 requests and 2 GiB per instance per day, and 5 registrations per network per day. They are named vars in `wrangler.toml`, and `GET /admin/v1/limits` marks them provisional.
 
 ### 5.6 Capacity on the free plan
 
@@ -258,6 +273,9 @@ Free plan caps fail for the whole account at once, so per-instance caps exist fr
 - D1: 100,000 row writes per day and 5 million rows read per day. Each listener request reads one row.
 - Workers do not limit response body size, so an episode of any size streams through. The 100 MB limit on the Free and Pro plans applies to request bodies only.
 - A WebSocket message may be up to 32 MiB. Frames here are 256 KiB.
+- Workers: 100,000 requests per day on the free plan, across the account, counted by the Worker for every listener request, connect and admin call.
+- Durable Object storage on SQLite bills rows read and written. The free plan allows 100,000 rows written per day, and each `put`, each delete and each `setAlarm` is one row. A finished listener stream writes one row (its counters), a connect writes a few, and the alarm writes its schedule.
+- The free plan allows 5 cron triggers per account, shared with AdSieve. Culvert uses one.
 - Past a cap, further operations fail until the daily reset. There is no bill.
 - Moving to the paid plan is a plan switch with no code or URL change.
 
@@ -278,10 +296,11 @@ The privacy statement makes four points:
 
 The free plan's caps stop the relay for everyone, so the operator is told before one is reached.
 
-- Webhooks in the same payload shape and HMAC signature MinusPod and AdSieve use, set with the `WEBHOOK_URL` and `WEBHOOK_SECRET` Worker secrets. They are optional, and a relay with neither set sends nothing.
-- Events: a daily cap passing 80 percent, a cap reached, a spike in registrations, an instance passing its own limit. The caps watched are Durable Object requests, Durable Object duration, D1 writes and Worker requests.
-- Usage is read from the totals the Durable Objects flush to D1, checked on an hourly trigger, so a warning can lag by up to an hour.
-- Delivery never delays or fails a relayed request, and each event is capped per hour.
+- Webhooks in the same payload shape and HMAC signature MinusPod and AdSieve use, set with the `WEBHOOK_URL` and `WEBHOOK_SECRET` Worker secrets. The body is `{"event", "timestamp", ...fields}` and `X-MinusPod-Signature` is `sha256=` and the HMAC-SHA256 of the body under the secret. They are optional, and a relay with no URL sends nothing and writes nothing.
+- Events: a daily cap passing 80 percent (`Relay Cap Warning`), a cap reached (`Relay Cap Reached`), a spike in registrations (`Relay Registration Spike`), instances passing their own limit (`Relay Instances Over Limit`). The caps watched are Durable Object requests, Durable Object duration, D1 writes and Worker requests, set by `CAP_DO_REQUESTS`, `CAP_DO_GB_S`, `CAP_D1_WRITES` and `CAP_WORKER_REQUESTS`, and the warning level by `CAP_WARN_PERCENT`.
+- A payload holds counts and percentages only: the cap's name, the amount used, the limit, the percent, the number of registrations today or the number of instances over their limit. It never holds a token, a token hash, a network hash or an address, because privacy point 2 says nothing identifies a server outside the stores, and a count is enough to act on. Naming an instance is what the admin routes are for.
+- Usage is read from the totals the Durable Objects flush to D1, checked on an hourly trigger, so a warning can lag by up to an hour. The totals are estimates. Worker requests are the relayed listener requests, which leaves out requests the Worker answered alone. Durable Object requests add the incoming frames at 20 to 1, from bytes over the chunk size. Duration is active seconds at 128 MB. D1 writes are at least one per instance with traffic plus one per instance seen today, and the Cloudflare dashboard has the true figures.
+- Each cap level and each spike goes out once per UTC day, and an event name goes out at most 5 times an hour, with one `Notifications Suppressed` notice for the rest, as in AdSieve. Delivery runs only on the hourly trigger, so it never delays or fails a relayed request. A receiver that fails is tried twice and then skipped, and the event is not retried.
 
 ### 5.9 Complaints and acceptable use
 
@@ -299,6 +318,19 @@ Complaints are handled the way AdSieve handles takedowns.
 - The relay is built and tested on the current Cloudflare account. The whole `minuspod.app` zone moves to another account later, so the hostname and every feed URL stay the same.
 - That move separates the project from other zones, but Culvert still shares a zone with the docs, demo and AdSieve.
 - Anyone can deploy their own relay and point MinusPod at it.
+
+### 5.11 The alarm
+
+A Durable Object has one alarm slot. Three jobs share it: the usage flush, the daily D1 check and idle expiry, and a fourth, the tombstone purge, when `TOMBSTONE_RETENTION_DAYS` is set.
+
+- Each job keeps a due time, stored with the object. The alarm is set to the earliest one, and only when that time changed, since each `setAlarm` is a row written. When it fires every job that is due runs, in the order flush, check, expire, purge, so an expiring instance writes its usage first.
+- The flush is due one `FLUSH_INTERVAL_S` (default 3600) after the first traffic since the last flush, so an instance with no traffic has no flush due and writes nothing. It adds the counters to the instance's `usage` row for each day it covers, and the error counts to `relay_counters`, in one D1 batch. A failed write keeps the counters and tries again after a retry interval, and a counter added while the write ran stays for the next flush.
+- The check is due `CHECK_INTERVAL_S` (default 86400) after the last one. It compares the D1 row with the object (section 3.4), refreshes the last-connected day while a socket is open, adopts bans and overrides, and closes the socket with 4002 or 4004 if the instance is now limited or expired.
+- Expiry is due when the idle period ends. At that time a socket that is open restarts the period. Otherwise the registration expires (section 3.3).
+- A job that throws is retried after `ALARM_RETRY_S`, and the others still run. The alarm handler never lets an exception out, because the platform retries an uncaught one only six times. A connect, a socket closing, a finished stream and an operator's refresh all update the due times.
+- The stall watcher of section 4.5 does not use the alarm. Its timer lives in the request's context.
+
+The alarm adds one Durable Object request a day for each registered instance, whether it is connected or not, until the instance expires. Alarm invocations count as requests, and a connected instance's check wakes it from hibernation once a day.
 
 ## 6. MinusPod changes
 
@@ -460,7 +492,7 @@ MinusPod gets a new `docs/culvert.md` and updates to `security-and-storage.md`, 
 
 | What is lost | What the user sees | What they do |
 |---|---|---|
-| D1 registry | Listeners of an affected instance get 404 until its next connect or the daily check, at most a day | Nothing |
+| D1 registry | Listeners of an affected instance get 404 until its next connect or the daily check, at most a day. Bans and limit overrides in D1 are lost with it and must be set again. | Nothing for the address; set a ban or an override again |
 | A Durable Object's storage | Nothing. The instance re-registers on its next connect. | Nothing |
 | The instance's values, database backup available | Feeds fail while the server is down, then resume on the same URLs | Restore the backup with the saved encryption key |
 | The instance's values, no backup | Every remote feed fails to refresh. Old URLs answer 503, then 410 after expiry. | Enable Culvert again, re-add feeds from the remote OPML |
@@ -514,6 +546,14 @@ The load test on the free plan comes early, right after the relay skeleton, beca
 - Whether the Durable Object stays in memory for the whole of a slow listener's response, so the stall watcher's timer fires. Local workerd fires it; the deployed runtime needs the same check.
 - Pocket Casts accepts feed and audio URLs at the lengths in section 3.2.
 - No other project or trademark already uses the name Culvert.
+
+Checked on local workerd while building the operations layer:
+
+- A Python Durable Object's `alarm` handler runs, `ctx.storage.setAlarm` takes milliseconds since the epoch, and an alarm set a few seconds ahead fires on time. Idle expiry, the daily check and the usage flush were driven this way with short intervals. A deployed object needs the same check, including alarm retry after a failure.
+- A Worker can call a Durable Object it names by hash with `stub.fetch(Request)`, and `stub.fetch(url, init)` raises `TypeError` in Python. The refresh push uses a `Request`.
+- FastAPI on the ASGI adapter works, but a route or dependency declared with plain `def` runs in a thread pool and fails with "can't start new thread". Every admin route and dependency is `async def`.
+- The first admin request pays for importing FastAPI and pydantic, measured once at about 1.1 s of wall time on a local run. Later requests took 12 to 40 ms. No other path imports them.
+- The `/cdn-cgi/handler/scheduled` path runs the `scheduled` handler under `pywrangler dev --test-scheduled`.
 
 ## 12. Alternatives considered
 

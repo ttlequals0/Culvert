@@ -31,7 +31,6 @@ def test_head_is_a_listener_route() -> None:
         f"/R/{TOKEN}/x",
         f"//r/{TOKEN}/x",
         "/",
-        "/admin/v1/limits",
         "/v1/connect/",
         "/v1",
     ],
@@ -58,7 +57,17 @@ def test_fixed_routes() -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["/", "/r/zz/x", f"/r/{TOKEN}", f"/r/{TOKEN[:-1]}/x", "/v1/nope", "/admin/v1/x"]
+    "path",
+    [
+        "/",
+        "/r/zz/x",
+        f"/r/{TOKEN}",
+        f"/r/{TOKEN[:-1]}/x",
+        "/v1/nope",
+        "/admin/v1",
+        "/admin/x",
+        "/control/refresh",
+    ],
 )
 def test_malformed_requests_cost_no_database_call(path: str) -> None:
     async def run() -> tuple[int, int]:
@@ -81,3 +90,13 @@ def test_a_wrong_method_costs_no_database_call() -> None:
         return harness.db.queries - before, len(harness.cores)
 
     assert asyncio.run(run()) == (0, 0)
+
+
+def test_admin_paths_are_their_own_route() -> None:
+    assert classify("GET", "/admin/v1/limits").kind is RouteKind.ADMIN
+    assert classify("POST", "/admin/v1/bans/from-url").kind is RouteKind.ADMIN
+
+
+def test_the_control_path_is_only_a_post() -> None:
+    assert classify("POST", "/control/refresh").kind is RouteKind.CONTROL
+    assert classify("GET", "/control/refresh") == NOT_FOUND

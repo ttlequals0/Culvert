@@ -11,6 +11,8 @@ class KeyValue(Protocol):
 
     def put(self, key: str, value: str) -> None: ...
 
+    def delete_all(self) -> None: ...
+
 
 class SqlKeyValue:
     """A key-value table. `run` executes one statement and returns its rows."""
@@ -29,3 +31,6 @@ class SqlKeyValue:
             "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
             [key, value],
         )
+
+    def delete_all(self) -> None:
+        self._run("DELETE FROM kv", [])

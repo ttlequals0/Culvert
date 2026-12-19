@@ -14,7 +14,20 @@ from app.utils import log
 ROOT = Path(__file__).resolve().parent.parent
 BACKEND = ROOT / "backend"
 APP = BACKEND / "app"
-FORBIDDEN_LOG_WORDS = ("path", "query", "token", "hash", "ip", "agent", "range", "secret", "header")
+FORBIDDEN_LOG_WORDS = (
+    "path",
+    "query",
+    "token",
+    "hash",
+    "ip",
+    "agent",
+    "range",
+    "secret",
+    "header",
+    "url",
+    "uri",
+    "host",
+)
 
 IMPORT_PROBE = """
 import importlib, json, sys
@@ -26,6 +39,7 @@ own = {{m.split('.')[0] for m in set(sys.modules) - before}} - set(sys.stdlib_mo
 print(json.dumps(sorted(own)))
 """
 
+# Modules on the listener path, the connect path or inside the Durable Object.
 LISTENER_AND_OBJECT_MODULES = [
     "app.api.router",
     "app.api.listener",
@@ -43,8 +57,26 @@ LISTENER_AND_OBJECT_MODULES = [
     "app.core.database",
     "app.core.failures",
     "app.core.identity",
+    "app.core.registry",
+    "app.core.counters",
+    "app.core.scheduler",
+    "app.core.usage",
+    "app.core.bans",
     "app.utils.log",
+    "app.utils.clock",
+    "app.utils.security",
+    "app.services.limits",
 ]
+
+# Modules that only the hourly trigger or an admin request reaches. Standard library only too,
+# except the FastAPI layer under app/api/admin, which the entry point imports on demand.
+OPERATOR_MODULES = [
+    "app.services.admin",
+    "app.services.maintenance",
+    "app.services.notifications",
+]
+FASTAPI_PACKAGE = APP / "api" / "admin"
+THIRD_PARTY_IN_ADMIN = {"fastapi", "pydantic", "starlette"}
 
 
 def test_listener_path_and_object_import_only_the_standard_library() -> None:
@@ -70,20 +102,64 @@ def test_every_module_under_app_is_covered_by_the_import_probe_or_listed_as_an_e
         for p in APP.rglob("*.py")
         if p.name != "__init__.py"
     }
-    assert found - set(LISTENER_AND_OBJECT_MODULES) == {"app.version", "app.core.migrations"}
+    covered = set(LISTENER_AND_OBJECT_MODULES) | set(OPERATOR_MODULES)
+    uncovered = {name for name in found - covered if not name.startswith("app.api.admin.")}
+    assert uncovered == {"app.version", "app.core.migrations"}
 
 
-def test_nothing_in_backend_imports_fastapi_or_third_party_packages() -> None:
+def imported_names(tree: ast.AST) -> list[str]:
+    names: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names += [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            names.append(node.module)
+    return names
+
+
+def test_nothing_in_backend_imports_third_party_packages_outside_the_admin_layer() -> None:
     allowed = set(sys.stdlib_module_names) | {"app", "js", "pyodide", "workers"}
     for path in BACKEND.rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text())):
-            names: list[str] = []
-            if isinstance(node, ast.Import):
-                names = [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-                names = [node.module]
-            for name in names:
-                assert name.split(".")[0] in allowed, f"{path}: imports {name}"
+        extra = THIRD_PARTY_IN_ADMIN if FASTAPI_PACKAGE in path.parents else set()
+        for name in imported_names(ast.parse(path.read_text())):
+            assert name.split(".")[0] in allowed | extra, f"{path}: imports {name}"
+
+
+def test_operator_modules_import_only_the_standard_library() -> None:
+    probe = IMPORT_PROBE.format(modules=OPERATOR_MODULES, backend=str(BACKEND))
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", probe], capture_output=True, text=True, check=True
+    )
+    assert json.loads(done.stdout) == []
+
+
+def test_only_the_entry_point_imports_the_admin_layer_and_only_inside_a_function() -> None:
+    for path in BACKEND.rglob("*.py"):
+        if FASTAPI_PACKAGE in path.parents:
+            continue
+        tree = ast.parse(path.read_text())
+        deferred = {
+            id(node)
+            for fn in ast.walk(tree)
+            if isinstance(fn, ast.AsyncFunctionDef | ast.FunctionDef)
+            for node in ast.walk(fn)
+        }
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("app.api.admin"):
+                assert path == BACKEND / "entry.py", f"{path} imports the admin layer"
+                assert id(node) in deferred, f"{path} imports the admin layer at module level"
+
+
+def test_importing_the_listener_modules_does_not_load_fastapi() -> None:
+    probe = (
+        f"import sys; sys.path.insert(0, {str(BACKEND)!r});\n"
+        "import app.api.router, app.api.listener, app.core.relay_object, app.services.maintenance;\n"
+        "print(sorted(m for m in sys.modules if m.split('.')[0] in ('fastapi','pydantic','starlette')))"
+    )
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", probe], capture_output=True, text=True, check=True
+    )
+    assert done.stdout.strip() == "[]"
 
 
 def test_only_entry_imports_the_workers_runtime() -> None:
@@ -172,3 +248,32 @@ def test_no_log_call_includes_a_request_detail() -> None:
 def test_no_text_keepalive_pair_is_registered() -> None:
     # Keepalive is the WebSocket control-frame ping, which the runtime answers itself.
     assert "setWebSocketAutoResponse" not in (BACKEND / "entry.py").read_text()
+
+
+def test_only_the_entry_point_writes_log_lines() -> None:
+    # Admin routes, alarms, the hourly trigger and webhooks are plain modules that cannot log.
+    callers = {path for path, node in log_calls() if call_name(node) == "log_event"}
+    assert callers == {BACKEND / "entry.py"}
+
+
+def test_an_exception_is_logged_by_class_name_only() -> None:
+    allowed = {"type(exc).__name__", "f'signal_{type(exc).__name__}'"}
+    seen = 0
+    for path, node in log_calls():
+        if call_name(node) != "log_event":
+            continue
+        for argument in [*node.args, *[k.value for k in node.keywords]]:
+            text = ast.unparse(argument)
+            if "exc" in text:
+                seen += 1
+                assert text in allowed, f"{path}:{node.lineno} logs {text}"
+    assert seen >= 3
+
+
+def test_no_module_prints_a_request_value_through_an_error_message() -> None:
+    for path in APP.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
+                for argument in node.exc.args:
+                    text = ast.unparse(argument)
+                    assert not re.search(r"\b(url|token|secret|ip)\b", text), f"{path}: {text}"
