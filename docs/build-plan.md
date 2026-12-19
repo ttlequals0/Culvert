@@ -60,7 +60,7 @@ If a criterion is not met, stop and choose a fallback before phase 4.
 
 ## Phase 3: app client
 
-On the MinusPod feature branch.
+On the MinusPod feature branch, started after the macOS app pull request (1232) has merged, since both change the setup screens, the feed address code and the feed key code.
 
 | ID | Task | Where | Done when |
 |---|---|---|---|
@@ -72,6 +72,9 @@ On the MinusPod feature branch.
 | M-3.6 | Stream the response back as frames | same | GET fixture passes byte-identical |
 | M-3.7 | Run only in the background leader; start and stop on a settings change | `src/main_app/__init__.py` | Two Gunicorn workers produce one socket |
 | M-3.8 | Access log line through `redact_feed_credentials` | `src/culvert_client.py` | Keys never appear in the line |
+| M-3.9 | TLS context built from `certifi` | `src/culvert_client.py` | Connects from the bundled macOS Python and from the Docker image |
+| M-3.10 | Close the socket as soon as shutdown starts | `src/culvert_client.py` | The relay reports the instance offline well inside the Mac launcher's 15 second quit watchdog |
+| M-3.11 | A request through Culvert without a valid feed key is refused before processing, whatever the public processing setting | `src/main_app/feed_auth.py` | Tested with public processing on and off |
 
 ## Phase 4: protocol completion
 
@@ -121,6 +124,17 @@ On the MinusPod feature branch.
 | M-7.4 | OPML export controls for local and remote | Settings, Data management | Both download and Copy URL offer the choice |
 | M-7.5 | Culvert unavailable in demo mode | `frontend/src/demo/` | Demo shows it disabled |
 | M-7.6 | Address toggle in the gPodder and Audiobookshelf settings, with a warning when the target pushes remote addresses and Culvert is off | their settings sections | Remote choice appears only when Culvert is on |
+
+macOS app, in `packaging/macos/launcher/` unless noted:
+
+| ID | Task | Where | Done when |
+|---|---|---|---|
+| M-7.7 | "Feed access" step in the Mac setup, with Culvert relay and Local network only | `frontend/src/components/SetupAccess.tsx`, `FirstRunSetup.tsx` | The app-supplied address stays the local address |
+| M-7.8 | Keep the Mac from idle-sleeping while Culvert is on; menu item to turn it off, on by default | `AppDelegate.swift` | The assertion is released when Culvert is off or the item is unchecked |
+| M-7.9 | Tell the server to reconnect on wake and on a network change | `AppDelegate.swift`, `ServerController.swift` | Remote feeds answer again within seconds of wake |
+| M-7.10 | Culvert state on the menu bar status line | `AppDelegate.swift`, the health endpoint | Shows connected, reconnecting or offline |
+| M-7.11 | Smoke test: import `websockets` and open a TLS connection from the bundle | `packaging/macos/smoke_test.sh` | Fails if the certificate is not trusted |
+| M-7.12 | Test with "Allow Other Devices on My Network" off | manual, then documented | A remote feed plays with the server bound to `127.0.0.1` |
 
 ## Phase 8: docs
 

@@ -136,6 +136,11 @@ Binary frames: a 4-byte big-endian request ID, then the payload. Default chunk 2
 - The relay never calls the Workers Cache API. A test asserts it.
 - The zone has a Cache Rule that bypasses cache for `culvert.minuspod.app`. This is a required step for any deployment and is in the operations doc and in MinusPod's "Cloudflare caching" section.
 
+Transport:
+
+- Every remote URL is HTTPS, with a certificate Cloudflare issues and renews for the hostname. The socket from the instance is `wss`. The instance needs no certificate of its own, even when its local address is plain HTTP.
+- **OPEN 4a**: turn on "Always Use HTTPS" for the hostname, as a required deployment step, so a feed key is never sent over plain HTTP.
+
 ### 4.5 Flow control
 
 Workers WebSockets give no backpressure signal, so the protocol carries its own.
@@ -351,7 +356,7 @@ Connection states shown in Settings and in the status API: connected, reconnecti
 - An existing install with keys off has them turned on when Culvert is enabled. Local URLs change once. The enable prompt says so before the user confirms and points at the OPML export.
 - Authenticated feeds cannot be turned off while Culvert is on.
 - An upgrade does not change the setting on an existing install.
-- Compose sets `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`, so only a keyed request can start JIT processing through the relay.
+- A request that arrives through Culvert without a valid feed key is refused before any processing starts, whatever the public processing setting is. Compose turns public processing off. The macOS app turns it on, for ease of use on a home network, and that default is Mac only.
 
 ### 6.6 First-run setup
 
@@ -365,7 +370,32 @@ A "Feed access" step asks how the podcast app will reach MinusPod:
 
 Choosing Culvert shows a short disclosure first: the relay operator can see traffic in transit, and the server must stay on. All three choices can be changed later in Settings, which carries the same help links.
 
-### 6.7 Docs
+### 6.7 macOS app
+
+MinusPod's macOS app (MinusPod pull request 1232) is the other ease-of-use piece: a signed app with a menu bar launcher, for people who will not run Docker. Culvert is built after that pull request merges, because both change the setup screens, the feed address code and the feed key code.
+
+What the app already provides:
+
+- It is not sandboxed, so the outbound connection needs no extra entitlement.
+- It runs one Gunicorn worker, so there is one relay socket.
+- Setup has the user save the encryption key, which Culvert needs for its secrets.
+- "Open at Login" brings the instance back after a restart.
+- A dependency added to `requirements.txt` is bundled and signed by the existing build.
+
+What Culvert adds on the Mac:
+
+- **Staying awake.** A sleeping Mac answers 503 on every remote feed. While Culvert is on, the launcher keeps the Mac from idle-sleeping. A menu item turns this off, and it is on by default. A closed laptop lid still sleeps, and the docs say so.
+- **Reconnect.** On wake and on a network change, the launcher tells the server to reconnect at once.
+- **Setup.** The app skips the feed address step today because it supplies the address itself. The "Feed access" step appears on the Mac with two choices, Culvert relay and Local network only. The app-supplied address stays the local address.
+- **Menu bar.** The status line shows the Culvert state.
+- **Quit.** The launcher's quit watchdog allows 15 seconds, so the client closes its socket as soon as shutdown starts.
+- **Loopback only.** With "Allow Other Devices on My Network" off, the server listens on `127.0.0.1` only. Culvert still works, because relayed requests are handled in-process. That gives a remote-only setup with no inbound port and no firewall prompt.
+
+The local address on a Mac is the `.local` name or an IPv4 address, and it can change when the Mac changes networks. The remote address does not.
+
+**VERIFY**: the bundled Python trusts the relay's certificate. The client builds its TLS context from `certifi` on every platform, and the Mac smoke test opens a TLS connection to prove it.
+
+### 6.8 Docs
 
 New `docs/culvert.md`. Updates to `security-and-storage.md`, `feeds-and-usage.md`, `environment-variables.md`, `installation.md`, `feature-index.md` and `limitations.md`. Default-on feed keys get their own line in the release notes.
 
@@ -420,6 +450,7 @@ The relay holds nothing a user needs back. The instance is the source of truth f
 - CPU per frame for a Python Durable Object relaying 256 KiB frames on the free plan.
 - Wake latency from hibernation with standard-library imports only.
 - Hibernation holds across idle periods at the chosen keepalive interval.
+- On macOS, the bundled Python trusts the relay's certificate, and the socket stays up while the app sits in the background for hours.
 - In-flight streams when the Worker is redeployed.
 - Pocket Casts accepts feed and audio URLs at the lengths in section 3.2.
 - No other project or trademark already uses the name Culvert.
