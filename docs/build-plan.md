@@ -1,0 +1,145 @@
+# Culvert build plan
+
+Covers both repositories: **Culvert** (the relay) and **MinusPod** (the app). The design is in `docs/design.md`; this document only orders the work.
+
+Task IDs: `C-` is work in the Culvert repo, `M-` is work in the MinusPod repo. MinusPod work happens on one feature branch and merges at phase 9.
+
+## Order and dependencies
+
+```
+0 Contract ──┬──> 1 Relay skeleton ──> 2 Load test ──┐
+             │                                       ├──> 4 Protocol completion ──┬──> 6 Relay operations ──┐
+             └──> 3 App client ─────────────────────┘                             │                          ├──> 8 Docs ──> 9 Beta
+                                                                                   └──> 5 Remote address ──> 7 App UI ──┘
+```
+
+- Phases 1 and 3 can run in parallel once phase 0 is done. That is the point of the contract.
+- Phases 5 and 6 can run in parallel.
+- Phase 2 is a measurement. It changes the plan only if it fails.
+
+## Phase 0: contract
+
+Both sides build against the same fixtures.
+
+| ID | Task | Where | Done when |
+|---|---|---|---|
+| C-0.1 | Frame specification: types, fields, error codes, limits | `contract/protocol.md` | Every frame in design section 4.2 has a field table and an example |
+| C-0.2 | HTTP contract for `/v1/connect`, `/r/...`, `/v1/contract`, `/v1/health` | `contract/openapi.json` | Statuses and `X-Culvert` headers from design section 4.6 are all present |
+| C-0.3 | Fixtures: recorded exchanges for connect, one GET, HEAD, range, 304, origin 503, cancel, rotate, each failure | `contract/fixtures/` | Each fixture is a JSON transcript plus any binary frames |
+| C-0.4 | Contract version `0.1.0` and its rule | `contract/README.md` | Version is stated once and tested |
+| M-0.1 | Fake relay that replays the fixtures | `tests/helper_fake_culvert.py` | A test connects to it and completes the connect fixture |
+| M-0.2 | Pinned contract version and strict check | `src/culvert_contract.py` | Same major and equal-or-newer minor passes; anything else pauses with a reason |
+
+## Phase 1: relay skeleton
+
+One episode from a test instance to a podcast app.
+
+| ID | Task | Where | Done when |
+|---|---|---|---|
+| C-1.1 | Worker config: Durable Object binding and migration, custom domain, privacy settings copied from AdSieve | `wrangler.toml` | Invocation logs and traces are off |
+| C-1.2 | Entry point and router: path shape check, token hash, hand-off | `backend/entry.py`, `backend/app/api/` | A malformed path answers 404 without waking a Durable Object |
+| C-1.3 | Durable Object: accept socket with the hibernation API, first-wins registration, secret check, one socket per instance | `backend/app/core/relay_object.py` | Wrong secret answers 401; a second connect closes the first |
+| C-1.4 | One GET stream: `req`, `res`, binary frames, `end`, status and header pass-through | same | A 100 MB file arrives byte-identical |
+| C-1.5 | `/v1/health` and `/v1/contract` | `backend/app/api/` | Both answer with the version from `version.py` |
+| C-1.6 | Deploy to `culvert.minuspod.app`; add the Cache Rule that bypasses cache | Cloudflare | Hostname serves `/v1/health` |
+| C-1.7 | Smoke test against a local Worker, in CI | `scripts/smoke_worker.py` | CI runs it on every pull request |
+
+Rules that apply from this phase on: audio bytes are never turned into Python objects, and the listener path imports only the standard library.
+
+## Phase 2: load test
+
+| ID | Task | Where | Done when |
+|---|---|---|---|
+| C-2.1 | Stand-in instance: a script that connects and serves a file | `scripts/load_instance.py` | Serves fixtures and a large file through the deployed relay |
+| C-2.2 | Measure CPU per frame, wake delay after idle, one large episode, eight streams, a slow listener | deployed relay | Numbers recorded |
+| C-2.3 | Write up results and one day of realistic use against the free caps | `docs/status.md` | Pass criteria from design section 9 are each marked met or not |
+
+If a criterion is not met, stop and choose a fallback before phase 4.
+
+## Phase 3: app client
+
+On the MinusPod feature branch.
+
+| ID | Task | Where | Done when |
+|---|---|---|---|
+| M-3.1 | Settings `culvert_enabled`, `culvert_server_url`; three secrets; generation | `src/config.py`, `src/database/settings.py`, `src/culvert_identity.py` | Values are 64 hex, stored encrypted, unreadable by API tokens |
+| M-3.2 | Add `websockets` | `requirements.in`, `requirements.txt` | Lockfile regenerated with hashes |
+| M-3.3 | Client: connect, authenticate, contract check, reconnect with backoff and jitter, keepalive | `src/culvert_client.py` | Passes the connect and reconnect fixtures |
+| M-3.4 | Slug hash: HMAC with the slug key, 16 hex, and the lookup from hash back to slug | `src/culvert_slug.py` | Round trip is stable across restarts |
+| M-3.5 | In-process dispatch: translate the remote path to the local one, call the Flask app flagged as a feed-listener request, set the listener IP and user agent | `src/culvert_client.py` | A non-allowlisted path gets the same empty 404 as the feed-only port |
+| M-3.6 | Stream the response back as frames | same | GET fixture passes byte-identical |
+| M-3.7 | Run only in the background leader; start and stop on a settings change | `src/main_app/__init__.py` | Two Gunicorn workers produce one socket |
+| M-3.8 | Access log line through `redact_feed_credentials` | `src/culvert_client.py` | Keys never appear in the line |
+
+## Phase 4: protocol completion
+
+| ID | Task | Where | Done when |
+|---|---|---|---|
+| C-4.1 | Multiplex by request ID; cap concurrent streams | relay object | Eight streams run; a ninth answers 429 |
+| C-4.2 | Flow control: `ack` as bytes drain | relay object | Memory stays flat with a slow listener |
+| C-4.3 | `cancel` when a listener disconnects | relay object | The instance stops sending within one window |
+| C-4.4 | Failure mapping: 404, 410, 429, 503, 504 with `X-Culvert` | router and relay object | Each failure fixture passes |
+| C-4.5 | HEAD, range and conditional headers pass through | relay object | 206 and 304 fixtures pass |
+| C-4.6 | Secret rotation over an authenticated socket | relay object | Old secret is rejected after rotation |
+| M-4.1 | Worker pool of 8; credit window; `cancel` stops one stream only | `src/culvert_client.py` | A cancel never touches the processing queue |
+| M-4.2 | Rotate secret | `src/culvert_identity.py` | Remote URLs are unchanged after rotation |
+| M-4.3 | Connection states: connected, reconnecting, offline, limited, address lost, secret rejected, in use elsewhere, version not supported | `src/culvert_status.py` | Each state is reachable in a test; values are never regenerated silently |
+
+## Phase 5: remote address in the app
+
+| ID | Task | Where | Done when |
+|---|---|---|---|
+| M-5.1 | Serve-time rewrite of feed links for requests that arrive through Culvert | `src/main_app/routes.py`, next to `_personalize_rss_for_subscriber` | Local requests are byte-identical to today; the cache is never rewritten |
+| M-5.2 | Same rewrite for any other served document that carries absolute links | chapters, OPML | Verified per route |
+| M-5.3 | Authenticated feeds: turned on at enable, cannot be turned off while Culvert is on, default on for new installs, unchanged on upgrade | `src/api/settings/core.py`, `src/database/settings.py` | Each of the four rules has a test |
+| M-5.4 | API: both addresses on feed objects; Culvert settings, status, reset | `src/api/`, `openapi.yaml` | OpenAPI check passes |
+| M-5.5 | OPML export: local and remote variants | `serve_opml` | Remote variant only when Culvert is on |
+
+## Phase 6: relay operations
+
+| ID | Task | Where | Done when |
+|---|---|---|---|
+| C-6.1 | D1 schema: `usage`, `instances`, `bans` | `migrations/` | Migration applies cleanly |
+| C-6.2 | Hourly usage flush, only when there was traffic | relay object alarm | No write per request |
+| C-6.3 | Mirror secret hash and tombstone to D1; check D1 on empty storage; rewrite a missing row | relay object | Losing either store does not open a takeover |
+| C-6.4 | Idle expiry and tombstone; three retention vars | relay object alarm | Expired token answers 410 and cannot be registered |
+| C-6.5 | Per-instance daily limits, registration rate limit, kill switch | `backend/app/services/limits.py` | Thresholds come from Worker vars |
+| C-6.6 | Admin API on FastAPI, imported only for admin requests | `backend/app/api/admin/` | A test proves the listener path never imports FastAPI |
+| C-6.7 | Log schema | `backend/app/utils/` | A test fails if a forbidden field is logged |
+| C-6.8 | Guard against the Cache API | tests | A test fails if it is called |
+
+## Phase 7: app UI
+
+| ID | Task | Where | Done when |
+|---|---|---|---|
+| M-7.1 | Settings section "Culvert (feed relay)", marked Beta: toggle, enable prompt, state, server URL, reset behind a warning, expiry countdown while disabled | `frontend/src/pages/settings/` | Each state from M-4.3 has a visible message |
+| M-7.2 | Copy dropdown: local feed, remote feed | `frontend/src/components/FeedAddress.tsx` | Remote appears only when Culvert is on |
+| M-7.3 | First-run "Feed access" step with three options and help links | `frontend/src/pages/FirstRunSetup.tsx`, `SetupSteps.tsx` | Each option can be changed later in Settings |
+| M-7.4 | OPML export controls for local and remote | Settings, Data management | Both download and Copy URL offer the choice |
+| M-7.5 | Culvert unavailable in demo mode | `frontend/src/demo/` | Demo shows it disabled |
+
+## Phase 8: docs
+
+| ID | Task | Where |
+|---|---|---|
+| C-8.1 | Privacy statement with the four points | `docs/privacy.md` |
+| C-8.2 | Operations: deploy, Cache Rule, vars, secrets, admin token | `docs/operations.md` |
+| C-8.3 | Development, admin API, status | `docs/` |
+| M-8.1 | New page | `docs/culvert.md` |
+| M-8.2 | Updates | `security-and-storage.md`, `feeds-and-usage.md`, `environment-variables.md`, `installation.md`, `feature-index.md`, `limitations.md` |
+| M-8.3 | Release notes: default-on feed keys as its own line | `CHANGELOG.md` |
+
+## Phase 9: beta
+
+| ID | Task | Done when |
+|---|---|---|
+| B-9.1 | End to end on a real instance through the deployed relay | Feed, audio, artwork, transcript, chapters all work remotely |
+| B-9.2 | App matrix, Pocket Casts first, then Overcast, Castro, Apple Podcasts, AntennaPod | Each subscribes, refreshes and plays |
+| B-9.3 | Set default thresholds from the load test | Design item 5b is closed |
+| B-9.4 | Merge the MinusPod feature branch | Released, marked Beta |
+
+## Open before starting
+
+1. When Culvert is on, which address do gPodder sync and Audiobookshelf sync push: local or remote?
+2. Who writes which repo, and whether work lands as one pull request per phase.
+3. The `LICENSE` copyright line in the Culvert repo still carries the template's name and year.
