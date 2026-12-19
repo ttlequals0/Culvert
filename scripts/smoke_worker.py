@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -47,6 +48,8 @@ SECURITY = {
     "content-security-policy": "default-src 'none'; sandbox",
 }
 MAX_STREAMS = 8
+# The default pool is sized by core count and would starve the held requests on a small runner.
+CLIENTS = ThreadPoolExecutor(max_workers=2 * MAX_STREAMS)
 FORWARDED = {
     "range",
     "if-range",
@@ -339,7 +342,11 @@ async def request(
     headers: dict[str, str] | None = None,
     read: int | None = None,
 ) -> Reply:
-    return await asyncio.to_thread(http_get, port, method, path, headers, read)
+    try:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(CLIENTS, http_get, port, method, path, headers, read)
+    except TimeoutError as exc:
+        raise Failed(f"{method} {path.replace(TOKEN, '<token>')} timed out") from exc
 
 
 async def eventually(
@@ -502,7 +509,9 @@ async def check_stream_cap(port: int, stand_in: StandIn) -> None:
 async def check_reconnect_during_stream(
     port: int, stand_in: StandIn, audio: bytes
 ) -> tuple[StandIn, asyncio.Task[None]]:
-    old = asyncio.create_task(asyncio.to_thread(partial_get, port, listener("/slow")))
+    old = asyncio.ensure_future(
+        asyncio.get_running_loop().run_in_executor(CLIENTS, partial_get, port, listener("/slow"))
+    )
 
     async def slow_started() -> bool:
         return any(r["path"] == "/slow" for r in stand_in.requests)
@@ -556,6 +565,14 @@ async def check_offline_and_tombstone(
     expect("tombstone", (status, headers.get("x-culvert")), (410, "expired"))
 
 
+async def step[T](label: str, work: Awaitable[T]) -> T:
+    """Run one check and name it in the failure."""
+    try:
+        return await work
+    except Exception as exc:
+        raise Failed(f"{label}: {type(exc).__name__}: {exc}") from exc
+
+
 async def run_checks(port: int, state: Path, size_mib: int) -> dict[str, float]:
     audio = pattern(size_mib * MIB)
     await check_worker_answers(port, source_version(), contract_version())
@@ -563,10 +580,11 @@ async def run_checks(port: int, state: Path, size_mib: int) -> dict[str, float]:
     stand_in = await check_registration(port, contract_version(), audio)
     serving = asyncio.create_task(stand_in.serve())
     try:
-        measured = await check_relay(port, stand_in, audio)
-        await check_stream_cap(port, stand_in)
-        await check_cancel(port, stand_in)
-        stand_in, serving = await check_reconnect_during_stream(port, stand_in, audio)
+        measured = await step("relay", check_relay(port, stand_in, audio))
+        await step("stream cap", check_stream_cap(port, stand_in))
+        await step("cancel", check_cancel(port, stand_in))
+        reconnect = check_reconnect_during_stream(port, stand_in, audio)
+        stand_in, serving = await step("reconnect during stream", reconnect)
 
         def tombstone() -> None:
             sql = "UPDATE instances SET tombstone = 1"
@@ -578,7 +596,7 @@ async def run_checks(port: int, state: Path, size_mib: int) -> dict[str, float]:
             if done.returncode:
                 raise Failed(f"could not tombstone the row:\n{(done.stdout + done.stderr)[-1500:]}")
 
-        await check_offline_and_tombstone(port, stand_in, tombstone)
+        await step("offline and tombstone", check_offline_and_tombstone(port, stand_in, tombstone))
     finally:
         serving.cancel()
     return measured
