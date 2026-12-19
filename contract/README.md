@@ -3,7 +3,8 @@
 The wire protocol between MinusPod and Culvert, and the HTTP routes Culvert serves.
 
 Nothing is published here yet. The protocol is described in
-[docs/design.md](../docs/design.md), section 5. Build step 1 adds:
+[docs/design.md](../docs/design.md), section 4. Phase 0 of
+[the build plan](../docs/build-plan.md) adds:
 
 - the frame specification (types, fields, error codes, limits)
 - `openapi.json` for the HTTP routes

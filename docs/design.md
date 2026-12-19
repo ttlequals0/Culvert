@@ -202,7 +202,7 @@ The Worker rejects any path that is not one of the shapes MinusPod's feed routes
 
 ### 5.3 Admin API
 
-- **Limits**: per-instance overrides for streams, daily bytes and daily requests. Ban and unban by token hash or IP hash. Global kill switch.
+- **Limits**: per-instance overrides for streams, daily bytes and daily requests. Ban and unban by token hash or IP hash, or from a reported feed URL: the route takes the URL, hashes the token in it and stores only the hash. Global kill switch.
 - **Health**: relay up, connected instance count, error rates by class.
 - **Metrics**: totals for requests, bytes and Durable Object duration against the plan caps, and a list of instances by usage.
 
@@ -231,7 +231,7 @@ Free plan caps fail for the whole account at once, so per-instance caps exist fr
 
 - Concurrent streams per instance: 8.
 - Per-instance daily request and byte thresholds, set by Worker vars.
-- Registration rate limit per source IP hash.
+- Registration rate limit per source IP hash. The hash is salted, and an IPv6 address is cut to its /48 first, as in AdSieve, so one network counts once.
 - Limits are best effort. An ID is free to regenerate, with the IP hash as the backstop.
 
 **OPEN 5b**: default values for the daily thresholds and the registration rate limit. Set after the load test.
@@ -260,7 +260,24 @@ The privacy statement says four things plainly:
 3. Per-instance request and byte totals are kept by token hash, for limit enforcement, and dropped on a short window.
 4. Traffic is visible in transit to the relay operator and Cloudflare.
 
-### 5.8 Access and hosting
+### 5.8 Operator notifications
+
+The free plan's caps stop the relay for everyone, so the operator is told before one is reached.
+
+- Webhooks in the same payload shape and HMAC signature MinusPod and AdSieve use, set with the `WEBHOOK_URL` and `WEBHOOK_SECRET` Worker secrets. Optional: a relay with neither set sends nothing.
+- Events: a daily cap passing 80 percent (Durable Object requests, Durable Object duration, D1 writes, Worker requests), a cap reached, a spike in registrations, an instance passing its own limit.
+- Usage is read from the totals the Durable Objects flush to D1, checked on an hourly trigger, so a warning can lag by up to an hour.
+- Delivery never delays or fails a relayed request, and each event is capped per hour.
+
+### 5.9 Complaints and acceptable use
+
+Handled the way AdSieve handles takedowns.
+
+- A takedown request form in the repository, a GitHub issue. It is public, so the form tells the reporter to remove everything from `?key=` onward before pasting a feed URL.
+- A short acceptable-use statement: the relay is for a person's own listening, a remote feed URL is not to be shared publicly, and the operator may limit or ban an instance. MinusPod's enable prompt links to it.
+- On a valid request the operator bans the instance from the reported URL. The relay cannot inspect or remove content, because it stores none and sees only hashed slugs. Banning the instance is the only action it has.
+
+### 5.10 Access and hosting
 
 - The official relay is open to anyone, with no sign-up. Limits are tightened only if usage requires it.
 - The relay is a conduit. It stores no content, and relayed traffic passes through the operator's Cloudflare account.
@@ -304,7 +321,8 @@ UI and API:
 
 - The copy button becomes a dropdown: copy local feed, copy remote feed. Remote appears only when Culvert is on.
 - Feed objects in the API return both addresses.
-- OPML export has a local and a remote variant, for the file download and for the "Copy URL" link.
+- OPML export, which is a UI feature, gets an option to write Culvert addresses or local ones. The option appears only when Culvert is on.
+- The Recents feed is supported through Culvert. Its own path is fixed and names no show, so it is not hashed. The episodes inside it use hashed slugs like any other, and a key scoped to Recents works unchanged.
 
 Sync targets:
 
@@ -345,6 +363,7 @@ Connection states shown in Settings and in the status API: connected, reconnecti
 
 - **Disable** closes the socket and keeps the three values. Remote URLs answer 503 while off and work again when re-enabled, unchanged.
 - **Reset address** is a separate action behind a warning. It creates new values and new remote URLs.
+- **Changing the relay server** is a reset. The values are rotated, so nothing registered with one relay is ever presented to another, and the user is warned first that every remote URL changes. The old relay's registration expires on its own.
 - While disabled, Settings shows how long until the relay expires the address.
 - **MinusPod never regenerates values silently.** When the values are missing, unreadable or rejected, it shows a specific state and waits for the user: address lost, secret rejected, address in use by another instance, relay version not supported.
 - Culvert is unavailable in demo mode.
@@ -382,6 +401,8 @@ What the app already provides:
 - Setup has the user save the encryption key, which Culvert needs for its secrets.
 - "Open at Login" brings the instance back after a restart.
 - A dependency added to `requirements.txt` is bundled and signed by the existing build.
+
+The contract check is strict, so a Mac app that is too old for a relay's major version pauses Culvert. MinusPod's existing in-app update check is what tells that user to update, and the paused state names the reason.
 
 What Culvert adds on the Mac:
 
