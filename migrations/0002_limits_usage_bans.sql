@@ -1,13 +1,15 @@
 -- The rest of the `instances` columns (design section 5.4), the `usage` table and the `bans` table.
 -- Only hashes and counts are stored. Additive: 0001 is not edited.
 ALTER TABLE instances ADD COLUMN last_ip_hash TEXT CHECK (last_ip_hash IS NULL OR length(last_ip_hash) = 64);
+-- The network the instance registered from. Only the registration writes it, so moving later does not shrink the count.
+ALTER TABLE instances ADD COLUMN registered_ip_hash TEXT CHECK (registered_ip_hash IS NULL OR length(registered_ip_hash) = 64);
 ALTER TABLE instances ADD COLUMN streams_override INTEGER CHECK (streams_override IS NULL OR streams_override > 0);
 ALTER TABLE instances ADD COLUMN daily_requests_override INTEGER CHECK (daily_requests_override IS NULL OR daily_requests_override > 0);
 ALTER TABLE instances ADD COLUMN daily_bytes_override INTEGER CHECK (daily_bytes_override IS NULL OR daily_bytes_override > 0);
 ALTER TABLE instances ADD COLUMN banned INTEGER NOT NULL DEFAULT 0 CHECK (banned IN (0, 1));
 ALTER TABLE instances ADD COLUMN tombstoned_day TEXT;
 -- Registrations from one network on one day.
-CREATE INDEX instances_network_day ON instances (last_ip_hash, registered_day);
+CREATE INDEX instances_registered_network_day ON instances (registered_ip_hash, registered_day);
 CREATE INDEX instances_seen_day ON instances (last_connected_day);
 
 CREATE TABLE usage (

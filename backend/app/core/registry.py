@@ -122,11 +122,11 @@ class Registry:
                 return limits.limited_answer(now)
             if ip is None and not self._settings.development:
                 return failures.UNAVAILABLE
-            if ip is not None and not await limits.registration_allowed(
-                self._db, self._settings, ip, today
-            ):
-                return limits.limited_answer(now)
-            await instances.register(self._db, token_hash, secret_hash, today, ip)
+            limit = self._settings.quotas.registrations_per_ip_day
+            if not await instances.register(self._db, token_hash, secret_hash, today, ip, limit):
+                # No row written: one that appeared meanwhile is left as it is, else the limit refused.
+                if await instances.lookup(self._db, token_hash) is None:
+                    return limits.limited_answer(now)
             self._store.put(KEY_REGISTERED, today)
         elif row.tombstone:
             self._store_tombstone(row.tombstoned_day or today)

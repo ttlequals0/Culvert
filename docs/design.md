@@ -238,7 +238,7 @@ D1, three tables. The Worker reads `instances` by token hash on every listener r
 | Table | Columns |
 |---|---|
 | `usage` | token hash, day, request count, bytes relayed, active seconds, peak concurrent streams |
-| `instances` | token hash, secret hash, registration day, last-connected day, salted IP hash of the last connect, limit overrides, tombstone flag |
+| `instances` | token hash, secret hash, registration day, last-connected day, salted IP hash of the registration, salted IP hash of the last connect, limit overrides, tombstone flag |
 | `bans` | token hash or IP hash, reason, date |
 
 - The Worker's one D1 read per listener request is a primary-key lookup, and it is the only database call on the listener path.
@@ -257,7 +257,7 @@ Free plan caps fail for the whole account at once, so per-instance caps exist fr
 - Concurrent streams per instance: 8.
 - A stream whose listener drains nothing for 60 seconds is ended (`STALL_TIMEOUT_S`), so a stuck listener cannot hold a slot.
 - Per-instance daily request and byte thresholds, set by the `DAILY_REQUESTS` and `DAILY_BYTES` Worker vars, with per-instance overrides in `instances`.
-- Registration rate limit per source IP hash, `REGISTRATIONS_PER_IP_DAY`. It counts instances registered today whose latest connect came from the network, so it needs no table of its own. The hash is salted with the `IP_HASH_SECRET` Worker secret, and an IPv6 address is cut to its /48 first, as in AdSieve, so one network counts once. An IPv4-mapped IPv6 address counts as the IPv4 address.
+- Registration rate limit per source IP hash, `REGISTRATIONS_PER_IP_DAY`. It counts instances registered today from the network, by a hash written only at registration. A later connect from another network does not change the count, and the limit needs no table of its own. The count and the insert are one SQL statement, which SQLite runs atomically, so concurrent first connects from one network cannot all pass the check. A row put back by the self-heal has no registration network and is not counted. The hash is salted with the `IP_HASH_SECRET` Worker secret, and an IPv6 address is cut to its /48 first, as in AdSieve, so one network counts once. An IPv4-mapped IPv6 address counts as the IPv4 address.
 - A global kill switch, the `KILL_SWITCH` var. While it is true the Worker answers every listener request and connect with 429 and wakes no object.
 - Limits are best effort. An ID is free to regenerate, with the IP hash as the backstop.
 - Over a limit, a listener gets 429 `limited` with `Retry-After` set to the seconds to the next UTC midnight. A connect gets the same. A live socket is closed with 4002: at once when its bytes pass the daily limit, so a stream can be cut, and once its last stream ends when its requests pass the daily limit, so a running stream is never cut for a request count. Per-instance counters live in the object, reset at the day boundary and are saved once per finished stream. An object evicted mid-stream loses that stream's counts, so an instance can overshoot by a stream, and a frame in flight can pass the byte limit by one chunk.

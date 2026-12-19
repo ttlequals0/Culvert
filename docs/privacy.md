@@ -33,7 +33,7 @@ In a D1 database, for the admin routes and to check that an address is registere
 | Table | What it holds |
 |---|---|
 | `usage` | token hash, day, request count, bytes relayed, active seconds, peak concurrent streams |
-| `instances` | token hash, secret hash, registration day, last-connected day, a salted hash of the address the server last connected from, any limit overrides, whether the address is banned, whether it has expired and the day it did |
+| `instances` | token hash, secret hash, registration day, last-connected day, a salted hash of the address the server registered from, a salted hash of the address it last connected from, any limit overrides, whether the address is banned, whether it has expired and the day it did |
 | `bans` | a token hash or an IP hash, a reason, a date |
 
 The IP hash is salted, and an IPv6 address is cut to its /48 before hashing.

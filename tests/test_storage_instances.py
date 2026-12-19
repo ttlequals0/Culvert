@@ -47,6 +47,7 @@ def test_migration_creates_instances_with_only_hashes() -> None:
         "last_connected_day",
         "tombstone",
         "last_ip_hash",
+        "registered_ip_hash",
         "streams_override",
         "daily_requests_override",
         "daily_bytes_override",
@@ -124,3 +125,80 @@ def test_split_statements() -> None:
 def test_split_statements_rejects_a_missing_terminator() -> None:
     with pytest.raises(ValueError):
         split_statements("SELECT 1")
+
+
+NET_A = "a" * 64
+NET_B = "b" * 64
+
+
+async def register_n(
+    db: SqliteDatabase, ip: str | None, count: int, limit: int, start: int = 0
+) -> list[bool]:
+    return [
+        await instances.register(db, f"{start + n:064x}", SECRET_HASH, "2026-12-19", ip, limit)
+        for n in range(count)
+    ]
+
+
+def test_the_atomic_registration_admits_exactly_the_limit() -> None:
+    async def run() -> list[bool]:
+        return await register_n(await database(), NET_A, 4, 3)
+
+    assert asyncio.run(run()) == [True, True, True, False]
+
+
+def test_an_existing_token_is_not_a_new_registration() -> None:
+    async def run() -> tuple[bool, bool, str | None]:
+        db = await database()
+        await register_n(db, NET_A, 2, 2)
+        again = await instances.register(db, f"{0:064x}", "f" * 64, "2026-12-19", NET_A, 2)
+        other = await instances.register(db, f"{9:064x}", SECRET_HASH, "2026-12-19", NET_A, 2)
+        row = await instances.lookup(db, f"{0:064x}")
+        return again, other, row and row.secret_hash
+
+    assert asyncio.run(run()) == (False, False, SECRET_HASH)
+
+
+def test_moving_networks_does_not_free_the_registration_count() -> None:
+    async def run() -> tuple[bool, list[bool]]:
+        db = await database()
+        assert await register_n(db, NET_A, 2, 2) == [True, True]
+        for n in range(2):
+            await instances.touch(db, f"{n:064x}", "2026-12-19", NET_B)
+        row = await instances.lookup(db, f"{0:064x}")
+        assert row and (row.last_ip_hash, row.registered_ip_hash) == (NET_B, NET_A)
+        refused = await instances.register(db, f"{5:064x}", SECRET_HASH, "2026-12-19", NET_A, 2)
+        return refused, await register_n(db, NET_B, 2, 2, start=20)
+
+    assert asyncio.run(run()) == (False, [True, True])
+
+
+def test_a_tombstone_blanks_the_registration_network() -> None:
+    async def run() -> instances.Instance | None:
+        db = await database()
+        await register_n(db, NET_A, 1, 2)
+        await instances.tombstone(db, f"{0:064x}", "2026-12-20")
+        return await instances.lookup(db, f"{0:064x}")
+
+    row = asyncio.run(run())
+    assert row and (row.last_ip_hash, row.registered_ip_hash) == (None, None)
+
+
+def test_a_healed_row_has_no_registration_network_and_is_not_counted() -> None:
+    async def run() -> tuple[str | None, list[bool]]:
+        db = await database()
+        healed = instances.Instance(
+            f"{7:064x}", SECRET_HASH, "2026-12-19", "2026-12-19", last_ip_hash=NET_A
+        )
+        await instances.write_row(db, healed)
+        row = await instances.lookup(db, f"{7:064x}")
+        return row and row.registered_ip_hash, await register_n(db, NET_A, 2, 2, start=20)
+
+    assert asyncio.run(run()) == (None, [True, True])
+
+
+def test_no_ip_hash_means_no_limit() -> None:
+    async def run() -> list[bool]:
+        return await register_n(await database(), None, 5, 1)
+
+    assert asyncio.run(run()) == [True] * 5

@@ -680,6 +680,21 @@ def test_registrations_from_one_network_are_limited_per_day() -> None:
     run(ops, work)
 
 
+def test_moving_to_another_network_does_not_free_the_registration_limit() -> None:
+    ops = Ops(with_quotas(PRODUCTION, registrations_per_ip_day=2), KEYED)
+
+    async def work() -> None:
+        for token in ("a1" * 32, "a2" * 32):
+            assert (await registering(ops, token, "203.0.113.7")).refused is None
+            assert (await registering(ops, token, "203.0.113.99")).refused is None  # moved
+        refused = await registering(ops, "a3" * 32, "203.0.113.7")
+        assert refused.refused == failures.limited_until(12 * HOUR)
+        assert (await registering(ops, "a3" * 32, "203.0.113.99")).refused is None
+        assert (await registering(ops, "a4" * 32, "203.0.113.99")).refused is None
+
+    run(ops, work)
+
+
 def test_a_relay_without_the_ip_secret_refuses_registration_outside_development() -> None:
     ops = Ops(PRODUCTION, None)
 

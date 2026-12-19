@@ -3,8 +3,7 @@
 from dataclasses import dataclass
 
 from app.config import Settings
-from app.core import failures, instances
-from app.core.database import Database
+from app.core import failures
 from app.utils.clock import seconds_to_next_day
 
 
@@ -36,9 +35,3 @@ def effective(settings: Settings, overrides: Overrides) -> Effective:
 def limited_answer(now: float) -> failures.Answer:
     """429 `limited` with Retry-After set to the seconds left in the UTC day."""
     return failures.limited_until(seconds_to_next_day(now))
-
-
-async def registration_allowed(db: Database, settings: Settings, ip_hash: str, day: str) -> bool:
-    """False once a network has registered its share of instances today."""
-    limit = settings.quotas.registrations_per_ip_day
-    return await instances.registrations_from(db, ip_hash, day) < limit
