@@ -139,7 +139,8 @@ Binary frames: a 4-byte big-endian request ID, then the payload. Default chunk 2
 Transport:
 
 - Every remote URL is HTTPS, with a certificate Cloudflare issues and renews for the hostname. The socket from the instance is `wss`. The instance needs no certificate of its own, even when its local address is plain HTTP.
-- **OPEN 4a**: turn on "Always Use HTTPS" for the hostname, as a required deployment step, so a feed key is never sent over plain HTTP.
+- Culvert is always HTTPS. "Always Use HTTPS" is turned on for the hostname, and this is a required step for any deployment, listed in the operations doc next to the Cache Rule.
+- MinusPod only ever writes `https` remote URLs, into feeds, the copy button and OPML alike. The redirect is a backstop for a URL someone typed by hand.
 
 ### 4.5 Flow control
 

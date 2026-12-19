@@ -43,7 +43,7 @@ One episode from a test instance to a podcast app.
 | C-1.3 | Durable Object: accept socket with the hibernation API, first-wins registration, secret check, one socket per instance | `backend/app/core/relay_object.py` | Wrong secret answers 401; a second connect closes the first |
 | C-1.4 | One GET stream: `req`, `res`, binary frames, `end`, status and header pass-through | same | A 100 MB file arrives byte-identical |
 | C-1.5 | `/v1/health` and `/v1/contract` | `backend/app/api/` | Both answer with the version from `version.py` |
-| C-1.6 | Deploy to `culvert.minuspod.app`; add the Cache Rule that bypasses cache | Cloudflare | Hostname serves `/v1/health` |
+| C-1.6 | Deploy to `culvert.minuspod.app`; add the Cache Rule that bypasses cache; turn on "Always Use HTTPS" | Cloudflare | Hostname serves `/v1/health`, and a plain `http://` request is redirected |
 | C-1.7 | Smoke test against a local Worker, in CI | `scripts/smoke_worker.py` | CI runs it on every pull request |
 
 Rules that apply from this phase on: audio bytes are never turned into Python objects, and the listener path imports only the standard library.
