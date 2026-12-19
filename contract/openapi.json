@@ -1,0 +1,1354 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Culvert relay",
+    "version": "0.1.0",
+    "description": "HTTP routes of the Culvert relay. The frames carried over the socket are specified in protocol.md."
+  },
+  "servers": [
+    {
+      "url": "https://culvert.minuspod.app"
+    }
+  ],
+  "paths": {
+    "/v1/connect": {
+      "get": {
+        "operationId": "connect",
+        "summary": "Open the instance socket",
+        "description": "WebSocket upgrade. After 101 the relay sends a ready frame.",
+        "parameters": [
+          {
+            "name": "X-Culvert-Protocol",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "X-Culvert-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "X-Culvert-Secret",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "User-Agent",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching protocols."
+          },
+          "400": {
+            "description": "A header is missing, or the token or secret is not 64 lowercase hex characters."
+          },
+          "401": {
+            "description": "The secret does not match the registered hash.",
+            "headers": {
+              "X-Culvert": {
+                "description": "Set on the relay's own failures only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "secret_rejected",
+                    "expired",
+                    "protocol",
+                    "limited",
+                    "offline",
+                    "timeout",
+                    "origin_error"
+                  ]
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The token is tombstoned.",
+            "headers": {
+              "X-Culvert": {
+                "description": "Set on the relay's own failures only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "secret_rejected",
+                    "expired",
+                    "protocol",
+                    "limited",
+                    "offline",
+                    "timeout",
+                    "origin_error"
+                  ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Unsupported protocol number.",
+            "headers": {
+              "X-Culvert": {
+                "description": "Set on the relay's own failures only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "secret_rejected",
+                    "expired",
+                    "protocol",
+                    "limited",
+                    "offline",
+                    "timeout",
+                    "origin_error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Banned, over a limit, or registration rate limited.",
+            "headers": {
+              "X-Culvert": {
+                "description": "Set on the relay's own failures only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "secret_rejected",
+                    "expired",
+                    "protocol",
+                    "limited",
+                    "offline",
+                    "timeout",
+                    "origin_error"
+                  ]
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/r/{token}/{path}": {
+      "get": {
+        "operationId": "listener_get",
+        "summary": "GET a path on the instance",
+        "description": "Answered by the instance through its socket. The relay passes the origin's status, body and the allowlisted headers as sent. Any origin status can appear; those listed are the ones the relay or MinusPod's feed routes use. Other methods answer 405.",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "description": "The route token."
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "allowReserved": true,
+            "description": "Everything after the token. Opaque to the relay."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The origin's response.",
+            "headers": {
+              "Content-Type": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Encoding": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Last-Modified": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "A range of the origin's response.",
+            "headers": {
+              "Content-Type": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Encoding": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Last-Modified": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "A redirect from the origin.",
+            "headers": {
+              "Content-Type": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Encoding": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Last-Modified": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified.",
+            "headers": {
+              "Content-Type": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Encoding": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Last-Modified": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The token has no registration. Answered by the Worker."
+          },
+          "405": {
+            "description": "Method other than GET or HEAD."
+          },
+          "410": {
+            "description": "The token is tombstoned. Answered by the Worker.",
+            "headers": {
+              "X-Culvert": {
+                "description": "Set on the relay's own failures only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "secret_rejected",
+                    "expired",
+                    "protocol",
+                    "limited",
+                    "offline",
+                    "timeout",
+                    "origin_error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The instance is banned or over a limit.",
+            "headers": {
+              "X-Culvert": {
+                "description": "Set on the relay's own failures only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "secret_rejected",
+                    "expired",
+                    "protocol",
+                    "limited",
+                    "offline",
+                    "timeout",
+                    "origin_error"
+                  ]
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The app could not produce a response.",
+            "headers": {
+              "X-Culvert": {
+                "description": "Set on the relay's own failures only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "secret_rejected",
+                    "expired",
+                    "protocol",
+                    "limited",
+                    "offline",
+                    "timeout",
+                    "origin_error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The instance is offline (X-Culvert offline, Retry-After 300), or the origin sent 503 with its own Retry-After and no X-Culvert.",
+            "headers": {
+              "X-Culvert": {
+                "description": "Set on the relay's own failures only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "secret_rejected",
+                    "expired",
+                    "protocol",
+                    "limited",
+                    "offline",
+                    "timeout",
+                    "origin_error"
+                  ]
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "No response head within 30 seconds.",
+            "headers": {
+              "X-Culvert": {
+                "description": "Set on the relay's own failures only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "secret_rejected",
+                    "expired",
+                    "protocol",
+                    "limited",
+                    "offline",
+                    "timeout",
+                    "origin_error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any other origin status, passed through as sent.",
+            "headers": {
+              "Content-Type": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Encoding": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Last-Modified": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "head": {
+        "operationId": "listener_head",
+        "summary": "HEAD a path on the instance",
+        "description": "Answered by the instance through its socket. The relay passes the origin's status, body and the allowlisted headers as sent. Any origin status can appear; those listed are the ones the relay or MinusPod's feed routes use. Other methods answer 405.",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "description": "The route token."
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "allowReserved": true,
+            "description": "Everything after the token. Opaque to the relay."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The origin's response.",
+            "headers": {
+              "Content-Type": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Encoding": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Last-Modified": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "A range of the origin's response.",
+            "headers": {
+              "Content-Type": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Encoding": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Last-Modified": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "A redirect from the origin.",
+            "headers": {
+              "Content-Type": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Encoding": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Last-Modified": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified.",
+            "headers": {
+              "Content-Type": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Encoding": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Last-Modified": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The token has no registration. Answered by the Worker."
+          },
+          "405": {
+            "description": "Method other than GET or HEAD."
+          },
+          "410": {
+            "description": "The token is tombstoned. Answered by the Worker.",
+            "headers": {
+              "X-Culvert": {
+                "description": "Set on the relay's own failures only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "secret_rejected",
+                    "expired",
+                    "protocol",
+                    "limited",
+                    "offline",
+                    "timeout",
+                    "origin_error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The instance is banned or over a limit.",
+            "headers": {
+              "X-Culvert": {
+                "description": "Set on the relay's own failures only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "secret_rejected",
+                    "expired",
+                    "protocol",
+                    "limited",
+                    "offline",
+                    "timeout",
+                    "origin_error"
+                  ]
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The app could not produce a response.",
+            "headers": {
+              "X-Culvert": {
+                "description": "Set on the relay's own failures only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "secret_rejected",
+                    "expired",
+                    "protocol",
+                    "limited",
+                    "offline",
+                    "timeout",
+                    "origin_error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The instance is offline (X-Culvert offline, Retry-After 300), or the origin sent 503 with its own Retry-After and no X-Culvert.",
+            "headers": {
+              "X-Culvert": {
+                "description": "Set on the relay's own failures only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "secret_rejected",
+                    "expired",
+                    "protocol",
+                    "limited",
+                    "offline",
+                    "timeout",
+                    "origin_error"
+                  ]
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "No response head within 30 seconds.",
+            "headers": {
+              "X-Culvert": {
+                "description": "Set on the relay's own failures only.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "secret_rejected",
+                    "expired",
+                    "protocol",
+                    "limited",
+                    "offline",
+                    "timeout",
+                    "origin_error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any other origin status, passed through as sent.",
+            "headers": {
+              "Content-Type": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Encoding": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Last-Modified": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "Passed through from the origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/contract": {
+      "get": {
+        "operationId": "contract",
+        "summary": "Contract version and public limits",
+        "responses": {
+          "200": {
+            "description": "The contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contract"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/health": {
+      "get": {
+        "operationId": "health",
+        "summary": "Liveness",
+        "responses": {
+          "200": {
+            "description": "The relay is up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Contract": {
+        "type": "object",
+        "required": [
+          "contract",
+          "protocol",
+          "version",
+          "limits",
+          "idleExpiryDays"
+        ],
+        "properties": {
+          "contract": {
+            "type": "string",
+            "description": "The contract semantic version.",
+            "examples": [
+              "0.1.0"
+            ]
+          },
+          "protocol": {
+            "type": "integer",
+            "examples": [
+              1
+            ]
+          },
+          "version": {
+            "type": "string",
+            "description": "The server version."
+          },
+          "limits": {
+            "type": "object",
+            "required": [
+              "maxStreams",
+              "windowBytes",
+              "chunkBytes"
+            ],
+            "properties": {
+              "maxStreams": {
+                "type": "integer",
+                "examples": [
+                  8
+                ]
+              },
+              "windowBytes": {
+                "type": "integer",
+                "examples": [
+                  4194304
+                ]
+              },
+              "chunkBytes": {
+                "type": "integer",
+                "examples": [
+                  262144
+                ]
+              }
+            }
+          },
+          "idleExpiryDays": {
+            "type": "integer",
+            "examples": [
+              90
+            ]
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "required": [
+          "status",
+          "environment",
+          "version",
+          "protocol"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "environment": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "description": "The server version."
+          },
+          "protocol": {
+            "type": "integer",
+            "examples": [
+              1
+            ]
+          }
+        }
+      }
+    }
+  }
+}

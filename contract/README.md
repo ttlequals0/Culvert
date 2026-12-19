@@ -2,13 +2,15 @@
 
 The wire protocol between MinusPod and Culvert, and the HTTP routes Culvert serves.
 
-Nothing is published here yet. The protocol is described in
-[docs/design.md](../docs/design.md), section 4. Phase 0 of
-[the build plan](../docs/build-plan.md) adds:
+Current contract version: 0.1.0
 
-- the frame specification (types, fields, error codes, limits)
-- `openapi.json` for the HTTP routes
-- `fixtures/`, replayed by MinusPod's fake relay and by Culvert's own tests
+| Path | Holds |
+|---|---|
+| [protocol.md](protocol.md) | The frame specification: types, fields, close and error codes, limits, flow control |
+| [openapi.json](openapi.json) | The HTTP routes: `/v1/connect`, `/r/{token}/{path}`, `/v1/contract`, `/v1/health` |
+| [fixtures/](fixtures/) | One JSON transcript per scenario, replayed by MinusPod's fake relay and by Culvert's own tests |
+
+The design behind it is in [docs/design.md](../docs/design.md), section 4.
 
 MinusPod vendors `fixtures/` into its `tests/fixtures/culvert`, with the Culvert commit SHA (on main) recorded beside it, the same way it vendors AdSieve's fixtures. A contract change is re-vendored in step.
 

@@ -1,0 +1,277 @@
+# Wire protocol, version 1
+
+Contract version: see [README.md](README.md). This file specifies what crosses the WebSocket between a MinusPod instance (the app) and the relay. [openapi.json](openapi.json) covers the HTTP routes and [fixtures/](fixtures/) holds one transcript per scenario. The design and its reasons are in [docs/design.md](../docs/design.md), section 4.
+
+In every example the identity values are generated placeholders.
+
+## Connect
+
+`GET wss://culvert.minuspod.app/v1/connect`, a WebSocket upgrade. The app sends:
+
+| Header | Value |
+|---|---|
+| `X-Culvert-Protocol` | `1` |
+| `X-Culvert-Token` | The route token: 64 lowercase hex characters |
+| `X-Culvert-Secret` | The instance secret: 64 lowercase hex characters |
+| `User-Agent` | The app's user agent, for example `MinusPod/0.0.0` |
+
+Outcomes of the upgrade:
+
+| Status | `X-Culvert` | Meaning |
+|---|---|---|
+| 101 | none | Accepted. The relay then sends `ready`. |
+| 400 | none | A header is missing, or the token or secret is not 64 lowercase hex characters. |
+| 401 | `secret_rejected` | The secret does not match the registered hash. |
+| 410 | `expired` | The token is tombstoned and can never be registered again. |
+| 426 | `protocol` | The relay does not support the protocol number. |
+| 429 | `limited` | The instance is banned or over a limit, or registration is rate limited. `Retry-After` is set. |
+
+An unseen token registers on its first authenticated connect (trust on first use): the relay stores the hash of the secret and answers 101. A later connect for the same token must present the same secret. One socket per token: a new authenticated connect closes the previous socket with 4001.
+
+## Close codes
+
+| Code | Sent by | Meaning |
+|---|---|---|
+| 1000 | app | Normal close, on disable or shutdown. |
+| 1001 | relay | The relay is restarting. The app reconnects with exponential backoff and jitter. |
+| 4001 | relay | Replaced by a newer connection for the same token. |
+| 4002 | relay | Banned or over a limit. |
+| 4003 | relay | Protocol error, sent after an `err` frame with no `id`. |
+| 4004 | relay | The address expired. |
+
+## Frames
+
+Text frames are JSON objects with a `type`. Binary frames carry body bytes. Both sides ignore unknown frame types and unknown fields, so a newer minor version can add to a frame without breaking an older peer.
+
+A stream is one listener request. Its `id` is an integer from 1 to 4294967295, assigned by the relay in increasing order starting at 1 on each socket. An id is unique per socket and is not reused while its stream is open.
+
+### `ready`
+
+Relay to app, once, right after the upgrade. The limits in force.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `ready` |
+| `protocol` | integer | yes | Protocol number, `1`. |
+| `contract` | string | yes | The contract version, a semantic version. |
+| `maxStreams` | integer | yes | Most streams open at once on this socket. |
+| `windowBytes` | integer | yes | Most bytes sent and not yet acknowledged, per stream. |
+| `chunkBytes` | integer | yes | Largest payload of one binary frame. |
+| `idleExpiryDays` | integer | yes | Days without a connect before the registration expires. |
+
+```json
+{"type": "ready", "protocol": 1, "contract": "0.1.0", "maxStreams": 8, "windowBytes": 4194304, "chunkBytes": 262144, "idleExpiryDays": 90}
+```
+
+### `req`
+
+Relay to app. A listener request to answer.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `req` |
+| `id` | integer | yes | The stream id. |
+| `method` | string | yes | `GET` or `HEAD`. |
+| `path` | string | yes | Everything after `/r/<token>`, starting with `/`. Never contains the token. |
+| `query` | string | yes | The raw query string without `?`. May be empty. |
+| `headers` | object | yes | Lowercase names. Only `range`, `if-range`, `if-none-match`, `if-modified-since`, `user-agent`, `accept` and `accept-encoding`. |
+| `clientIp` | string | yes | The listener's IP address. |
+
+```json
+{"type": "req", "id": 1, "method": "GET", "path": "/0123456789abcdef", "query": "key=feedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0de", "headers": {"user-agent": "ExamplePodcastApp/1.0", "accept": "*/*"}, "clientIp": "203.0.113.7"}
+```
+
+### `res`
+
+App to relay. The response head for a stream, sent once, before any body.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `res` |
+| `id` | integer | yes | The stream id. |
+| `status` | integer | yes | The origin's status, passed through as sent. |
+| `headers` | object | yes | Lowercase names. Only `content-type`, `content-length`, `content-range`, `accept-ranges`, `content-encoding`, `etag`, `last-modified`, `cache-control`, `retry-after`, `location`, `content-disposition` and `referrer-policy`. The relay drops any other header. |
+
+```json
+{"type": "res", "id": 1, "status": 200, "headers": {"content-type": "audio/mpeg", "content-length": "6"}}
+```
+
+### Binary frame
+
+App to relay. A body chunk.
+
+| Bytes | Meaning |
+|---|---|
+| 0 to 3 | The stream id, unsigned 32-bit, big-endian. |
+| 4 onward | The payload: 1 to `chunkBytes` bytes. |
+
+A binary frame is valid only after `res` and before `end` for its id. A frame shorter than 5 bytes, or with a payload over `chunkBytes`, is a `bad_frame`. The relay reads the 4-byte id and hands the payload on without decoding it.
+
+### `end`
+
+App to relay. The body is complete.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `end` |
+| `id` | integer | yes | The stream id. |
+
+```json
+{"type": "end", "id": 1}
+```
+
+A HEAD response, a 304 and any other response with no body is `res` then `end`, with no binary frames.
+
+### `ack`
+
+Relay to app. Bytes that have drained to the listener.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `ack` |
+| `id` | integer | yes | The stream id. |
+| `bytes` | integer | yes | Bytes newly drained since the previous `ack` for this id. Not a running total. |
+
+```json
+{"type": "ack", "id": 1, "bytes": 1048576}
+```
+
+### `cancel`
+
+Relay to app. The listener went away. The app stops sending for that id and sends nothing further for it, not even `end`. `cancel` ends one stream and never touches MinusPod's processing queue.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `cancel` |
+| `id` | integer | yes | The stream id. |
+
+```json
+{"type": "cancel", "id": 1}
+```
+
+Frames already in flight for a cancelled id are discarded without an `err`.
+
+### `rotate`
+
+App to relay. Replaces the instance secret. Sent on an authenticated socket; the feed URLs do not change.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `rotate` |
+| `secret` | string | yes | The new secret: 64 lowercase hex characters. |
+
+```json
+{"type": "rotate", "secret": "9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d"}
+```
+
+### `rotated`
+
+Relay to app. The new secret is stored. No fields beyond `type`. After it the relay accepts only the new secret on a connect.
+
+```json
+{"type": "rotated"}
+```
+
+If the relay cannot store the new secret it sends `err` with `rotate_failed` and no `id`. The old secret stays valid and the socket stays open.
+
+### `err`
+
+Either direction.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `err` |
+| `code` | string | yes | One of the error codes below. |
+| `id` | integer | no | Present when the error concerns one stream. |
+
+```json
+{"type": "err", "code": "unknown_id", "id": 7}
+```
+
+An `err` with an `id` ends that stream only. An `err` with no `id` from the relay is followed by close 4003, except `rotate_failed`, which keeps the socket open.
+
+## Error codes
+
+| Code | Sent by | Meaning |
+|---|---|---|
+| `bad_frame` | relay | A frame is malformed: not JSON, a missing field, a binary frame under 5 bytes or over `chunkBytes`. No `id`, so close 4003 follows. |
+| `unknown_id` | relay | The app sent a frame for an id that is not open. |
+| `too_many_streams` | app | The app has no free capacity for the `req`. Before `res`, the listener gets 502 with `X-Culvert: origin_error`. |
+| `window_exceeded` | relay | A binary frame would take the stream past `windowBytes` unacknowledged. The relay drops that frame and aborts the response. |
+| `timeout` | relay | No `res` within 30 seconds. The listener gets 504 with `X-Culvert: timeout`. |
+| `origin_error` | app | The app could not produce a response. Before `res`, the relay answers the listener 502 with `X-Culvert: origin_error`. After `res`, it aborts the response. |
+| `rotate_failed` | relay | The relay could not store the new secret. No `id`. |
+| `internal` | either | An unexpected failure on one stream. The relay aborts that response. |
+
+An `err` from the app with an `id` other than `origin_error` is treated the same way: 502 `origin_error` before `res`, an abort after.
+
+## Listener responses
+
+`GET` and `HEAD /r/<token>/<path>`. Everything the origin sends passes through as sent, status and allowed headers included. The relay's own answers:
+
+| Case | Status | `X-Culvert` | Other |
+|---|---|---|---|
+| Token never registered | 404 | none | Answered by the Worker, no socket involved |
+| Token tombstoned | 410 | `expired` | Answered by the Worker |
+| Registered, socket down | 503 | `offline` | `Retry-After: 300` |
+| Banned or over a limit | 429 | `limited` | `Retry-After` |
+| No `res` within 30 seconds | 504 | `timeout` | |
+| App sent `err` before `res` | 502 | `origin_error` | |
+| Method other than GET or HEAD | 405 | none | |
+| Origin 503, for example JIT processing | 503 | none | The origin's `Retry-After` and body |
+
+A socket that drops mid-stream aborts the response. The podcast app resumes with `Range`.
+
+## Limits
+
+The relay reports its limits in `ready`. The defaults:
+
+| Limit | Default |
+|---|---|
+| `maxStreams` | 8 |
+| `windowBytes` | 4194304 (4 MiB) |
+| `chunkBytes` | 262144 (256 KiB) |
+| `idleExpiryDays` | 90 |
+| Time to `res` | 30 seconds |
+| Ack interval | 1048576 bytes (1 MiB) drained |
+
+The same limits are served at `GET /v1/contract`.
+
+## Stream lifecycle
+
+For one id:
+
+1. Open. The relay sends `req`.
+2. Headed. The app sends `res`. It sends it once.
+3. Body. The app sends binary frames, and the relay sends `ack` frames as bytes drain.
+4. Ended. The stream ends on the first of: the app sends `end`; the relay sends `cancel`; either side sends `err` with the `id`; the socket closes.
+
+The app may send `end` only after `res`. After a stream ends, the app sends nothing more for it. A frame from the app for an id that is not open, and was not cancelled, gets `err` with `unknown_id`.
+
+## Flow control
+
+Workers WebSockets give no backpressure signal, so the protocol carries its own.
+
+- The app may have at most `windowBytes` sent and unacknowledged on each stream. Unacknowledged is the sum of its binary payload sizes minus the sum of its `ack.bytes`.
+- Before a binary frame that would pass `windowBytes`, the app waits for an `ack`.
+- The relay sends `ack` as bytes drain to the listener. It may send one at any time, and sends one at least every 1 MiB drained.
+- The window is per stream. Each open stream has its own.
+
+Worked example with the defaults: `windowBytes` 4194304 and `chunkBytes` 262144.
+
+| Step | Sent | Acked | Unacknowledged | App |
+|---|---|---|---|---|
+| 16 binary frames of 262144 bytes | 4194304 | 0 | 4194304 | Must wait: another frame would pass the window |
+| `ack` of 1048576 | 4194304 | 1048576 | 3145728 | May send 4 more frames |
+| 4 more frames of 262144 bytes | 5242880 | 1048576 | 4194304 | Must wait again |
+
+The `window` fixture runs the same rule with `windowBytes` 8 and `chunkBytes` 4.
+
+## Versioning
+
+The contract has a semantic version, stated once in [README.md](README.md) and reported in `ready` and at `GET /v1/contract`. The protocol number, `1`, changes only with a major version.
+
+- The app accepts a relay whose contract has the same major version and a minor version equal or newer than the one the app pins.
+- A minor version adds: a new optional field, a new frame type, a new error code, a new route. Peers ignore what they do not know, so a minor change is additive.
+- A major version changes meaning: removing or renaming a field or frame type, changing a field's type, changing the byte layout of a binary frame, changing the rule for flow control, or changing the meaning of a status, close code or `X-Culvert` value. A major change also changes the protocol number, and a relay that does not support the requested number answers 426.
+- Any change to a frame or to a route MinusPod calls bumps the contract version.
