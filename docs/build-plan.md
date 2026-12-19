@@ -164,6 +164,7 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 | B-9.2 | App matrix, Pocket Casts first, then Overcast, Castro, Apple Podcasts, AntennaPod | Each subscribes, refreshes and plays |
 | B-9.3 | Set default thresholds from the load test | Design item 5b is closed |
 | B-9.4 | Merge the MinusPod feature branch | Released, marked Beta |
+| B-9.5 | Full security audit of both repositories, Culvert and MinusPod, with Cloudflare's `security-audit` skill | Every finding is fixed, or accepted with a reason |
 
 ## Already shipped
 
