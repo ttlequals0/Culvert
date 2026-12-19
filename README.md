@@ -23,7 +23,7 @@ both this repo and MinusPod, is in [docs/build-plan.md](docs/build-plan.md).
 
 ## What it does and does not do
 
-- Serves only what a podcast app fetches: feeds, audio, artwork, transcripts and chapters. GET and HEAD only.
+- Serves only what a podcast app fetches: feeds, audio, artwork, transcripts, chapters and the OPML export. GET and HEAD only.
 - Gives no access to the MinusPod web UI or API.
 - Caches nothing and keeps no feed copy. An offline instance answers 503.
 - Does not hide traffic from the relay operator. TLS terminates at Cloudflare, so the operator and Cloudflare can see relayed traffic in transit.
