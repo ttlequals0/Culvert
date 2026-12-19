@@ -1,0 +1,47 @@
+name = "culvert"
+main = "backend/entry.py"
+compatibility_date = "2026-11-30"
+compatibility_flags = ["python_workers", "enable_request_signal"]
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "culvert.minuspod.app", custom_domain = true }]
+
+# Keep the app's own log lines but not per-request invocation logs, which store headers and client IPs.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+
+[observability.traces]
+enabled = false
+
+# One Durable Object per instance, named by the hash of its route token.
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "Relay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Relay"]
+
+# Limits and retention. The names match backend/app/config.py, whose defaults apply when a var is unset.
+[vars]
+ENVIRONMENT = "production"
+MAX_STREAMS = 8
+CHUNK_BYTES = 262144
+WINDOW_BYTES = 4194304
+ACK_EVERY_BYTES = 1048576
+RESPONSE_HEAD_TIMEOUT_S = 30
+IDLE_EXPIRY_DAYS = 90
+USAGE_RETENTION_DAYS = 30
+# TOMBSTONE_RETENTION_DAYS is unset: tombstones are kept until removed by hand.
+
+# Create the database with `uv run pywrangler d1 create culvert` and put the
+# ID it prints here.
+[[d1_databases]]
+binding = "DB"
+database_name = "culvert"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
