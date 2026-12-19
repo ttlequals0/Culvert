@@ -2,7 +2,9 @@
 
 Covers both repositories: **Culvert** (the relay) and **MinusPod** (the app). The design is in `docs/design.md`; this document only orders the work.
 
-Task IDs: `C-` is work in the Culvert repo, `M-` is work in the MinusPod repo. MinusPod work happens on one feature branch and merges at phase 9.
+Task IDs: `C-` is work in the Culvert repo, `M-` is work in the MinusPod repo.
+
+The work lands as two pull requests: one in Culvert for the server and one in MinusPod for the client. Each stays open as a draft while its phases are built, and the phases below are the checklist inside it, not separate reviews. The contract from phase 0 lives in the Culvert pull request, and the MinusPod one pins to it. The MinusPod pull request merges at phase 9.
 
 ## Order and dependencies
 
@@ -94,6 +96,7 @@ On the MinusPod feature branch.
 | M-5.3 | Authenticated feeds: turned on at enable, cannot be turned off while Culvert is on, default on for new installs, unchanged on upgrade | `src/api/settings/core.py`, `src/database/settings.py` | Each of the four rules has a test |
 | M-5.4 | API: both addresses on feed objects; Culvert settings, status, reset | `src/api/`, `openapi.yaml` | OpenAPI check passes |
 | M-5.5 | OPML export: local and remote variants | `serve_opml` | Remote variant only when Culvert is on |
+| M-5.6 | gPodder sync and Audiobookshelf sync: a setting on each for which address to push, default local | `src/gpodder_sync.py`, `src/audiobookshelf_sync.py`, their settings routes | Changing it re-pushes on the next run; turning Culvert off leaves a remote target's addresses in place |
 
 ## Phase 6: relay operations
 
@@ -117,6 +120,7 @@ On the MinusPod feature branch.
 | M-7.3 | First-run "Feed access" step with three options and help links | `frontend/src/pages/FirstRunSetup.tsx`, `SetupSteps.tsx` | Each option can be changed later in Settings |
 | M-7.4 | OPML export controls for local and remote | Settings, Data management | Both download and Copy URL offer the choice |
 | M-7.5 | Culvert unavailable in demo mode | `frontend/src/demo/` | Demo shows it disabled |
+| M-7.6 | Address toggle in the gPodder and Audiobookshelf settings, with a warning when the target pushes remote addresses and Culvert is off | their settings sections | Remote choice appears only when Culvert is on |
 
 ## Phase 8: docs
 
@@ -138,8 +142,8 @@ On the MinusPod feature branch.
 | B-9.3 | Set default thresholds from the load test | Design item 5b is closed |
 | B-9.4 | Merge the MinusPod feature branch | Released, marked Beta |
 
-## Open before starting
+## Open
 
-1. When Culvert is on, which address do gPodder sync and Audiobookshelf sync push: local or remote?
-2. Who writes which repo, and whether work lands as one pull request per phase.
-3. The `LICENSE` copyright line in the Culvert repo still carries the template's name and year.
+Nothing blocks starting. One item is settled later, from data:
+
+- Default values for the daily thresholds and the registration rate limit (B-9.3).
