@@ -130,6 +130,7 @@ Binary frames: a 4-byte big-endian request ID, then the payload. Default chunk 2
 - Forwarded to the app: `Range`, `If-Range`, `If-None-Match`, `If-Modified-Since`, `User-Agent`, `Accept`, `Accept-Encoding`, and the listener's IP. MinusPod uses the IP for feed rate limits and Download History, and the user agent for the JIT blocklist. The relay stores and logs neither.
 - Returned to the listener: `Content-Type`, `Content-Length`, `Content-Range`, `Accept-Ranges`, `Content-Encoding`, `ETag`, `Last-Modified`, `Cache-Control`, `Retry-After`, `Location`, `Content-Disposition`, `Referrer-Policy`.
 - Status codes pass through as sent, including 206, 302, 304, 401, 410 and 503. JIT processing works unchanged: the origin's 503 and `Retry-After` reach the app as they do today.
+- The relay adds `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox` to every listener response, the origin's and its own. All instances share one origin, so none may serve markup or script there. Content types and `Content-Disposition` are not restricted.
 - The relay never parses RSS and never interprets ranges.
 
 ### 4.4 Caching
@@ -159,9 +160,10 @@ Workers WebSockets give no backpressure signal, so the protocol carries its own.
 | Token never registered (no D1 row) | 404, answered by the Worker |
 | Token tombstoned | 410, answered by the Worker |
 | Instance registered, socket down | 503, `Retry-After: 300`, `X-Culvert: offline` |
-| Instance banned or over a limit | 429, `Retry-After`, `X-Culvert: limited` |
+| Instance banned, over a limit, or already at its stream cap | 429, `Retry-After`, `X-Culvert: limited` |
 | No `res` within 30 s | 504, `X-Culvert: timeout` |
 | Socket drops mid-stream | Response aborted. The app resumes with `Range`. |
+| Socket drops or is replaced before `res` | 503, `Retry-After: 300`, `X-Culvert: offline` |
 | Method other than GET or HEAD | 405 |
 | App could not produce a response | 502, `X-Culvert: origin_error` |
 | Origin 503 (JIT, awaiting approval) | The origin's 503 and headers, no `X-Culvert` header |

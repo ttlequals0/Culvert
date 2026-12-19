@@ -253,6 +253,24 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
               }
             }
           },
@@ -329,6 +347,24 @@
                 "description": "Passed through from the origin.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
                 }
               }
             }
@@ -407,6 +443,24 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
               }
             }
           },
@@ -484,14 +538,72 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
               }
             }
           },
           "404": {
-            "description": "The token has no registration. Answered by the Worker."
+            "description": "The token has no registration. Answered by the Worker.",
+            "headers": {
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
+              }
+            }
           },
           "405": {
-            "description": "Method other than GET or HEAD."
+            "description": "Method other than GET or HEAD.",
+            "headers": {
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
+              }
+            }
           },
           "410": {
             "description": "The token is tombstoned. Answered by the Worker.",
@@ -510,11 +622,29 @@
                     "origin_error"
                   ]
                 }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
               }
             }
           },
           "429": {
-            "description": "The instance is banned or over a limit.",
+            "description": "The instance is banned, over a limit or has `maxStreams` streams open.",
             "headers": {
               "X-Culvert": {
                 "description": "Set on the relay's own failures only.",
@@ -536,6 +666,24 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
               }
             }
           },
@@ -554,6 +702,24 @@
                     "offline",
                     "timeout",
                     "origin_error"
+                  ]
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
                   ]
                 }
               }
@@ -582,6 +748,24 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
               }
             }
           },
@@ -600,6 +784,24 @@
                     "offline",
                     "timeout",
                     "origin_error"
+                  ]
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
                   ]
                 }
               }
@@ -678,6 +880,24 @@
                 "description": "Passed through from the origin.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
                 }
               }
             }
@@ -785,6 +1005,24 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
               }
             }
           },
@@ -861,6 +1099,24 @@
                 "description": "Passed through from the origin.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
                 }
               }
             }
@@ -939,6 +1195,24 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
               }
             }
           },
@@ -1016,14 +1290,72 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
               }
             }
           },
           "404": {
-            "description": "The token has no registration. Answered by the Worker."
+            "description": "The token has no registration. Answered by the Worker.",
+            "headers": {
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
+              }
+            }
           },
           "405": {
-            "description": "Method other than GET or HEAD."
+            "description": "Method other than GET or HEAD.",
+            "headers": {
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
+              }
+            }
           },
           "410": {
             "description": "The token is tombstoned. Answered by the Worker.",
@@ -1042,11 +1374,29 @@
                     "origin_error"
                   ]
                 }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
               }
             }
           },
           "429": {
-            "description": "The instance is banned or over a limit.",
+            "description": "The instance is banned, over a limit or has `maxStreams` streams open.",
             "headers": {
               "X-Culvert": {
                 "description": "Set on the relay's own failures only.",
@@ -1068,6 +1418,24 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
               }
             }
           },
@@ -1086,6 +1454,24 @@
                     "offline",
                     "timeout",
                     "origin_error"
+                  ]
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
                   ]
                 }
               }
@@ -1114,6 +1500,24 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
+                }
               }
             }
           },
@@ -1132,6 +1536,24 @@
                     "offline",
                     "timeout",
                     "origin_error"
+                  ]
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
                   ]
                 }
               }
@@ -1210,6 +1632,24 @@
                 "description": "Passed through from the origin.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nosniff"
+                  ]
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always `default-src 'none'; sandbox`. Set by the relay on every response, never taken from the origin.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "default-src 'none'; sandbox"
+                  ]
                 }
               }
             }

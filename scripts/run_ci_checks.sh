@@ -5,9 +5,9 @@ cd "$(dirname "$0")/.."
 
 uv sync --quiet
 echo "== ruff"
-uv run ruff check backend tests
+uv run ruff check backend tests scripts
 echo "== black"
-uv run black --check backend tests
+uv run black --check backend tests scripts
 echo "== mypy"
 uv run mypy
 echo "== pytest"

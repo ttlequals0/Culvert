@@ -15,6 +15,9 @@ dev = [
     "ruff>=0.8",
     "mypy>=1.13",
     "pre-commit>=4.0",
+    "workers-py>=1.17.10",
+    "workers-runtime-sdk>=1.9.7",
+    "websockets>=17.4",
 ]
 
 [tool.black]
@@ -24,7 +27,7 @@ target-version = ["py314"]
 [tool.ruff]
 line-length = 100
 target-version = "py314"
-src = ["backend"]
+src = ["backend", "scripts"]
 
 [tool.ruff.lint]
 select = [
@@ -46,19 +49,19 @@ ignore = [
 "__init__.py" = ["F401"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app"]
+known-first-party = ["app", "relay_harness", "entry"]
 
 [tool.mypy]
 python_version = "3.14"
-mypy_path = "backend"
-files = ["backend/app"]
+mypy_path = "backend:scripts"
+files = ["backend/app", "scripts"]
 strict = true
 warn_return_any = true
 warn_unused_configs = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["backend"]
+pythonpath = ["backend", "scripts"]
 python_files = ["test_*.py", "*_test.py"]
 addopts = [
     "-ra",
@@ -70,3 +73,7 @@ addopts = [
 
 [tool.coverage.run]
 source = ["backend/app"]
+
+[tool.uv]
+# pywrangler deploy needs uv 0.13.4 or newer.
+required-version = ">=0.13.4"

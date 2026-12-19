@@ -1,5 +1,3 @@
-# Local secrets for `pywrangler dev`. Copy to .dev.vars, which is not committed.
-# In production these are set with `pywrangler secret put <NAME>`.
+# Local settings for `pywrangler dev`. Copy to .dev.vars, which is not committed.
+# Limits and retention have defaults in backend/app/config.py and are set in wrangler.toml [vars].
 ENVIRONMENT=development
-ADMIN_TOKEN=change-me
-IP_HASH_SECRET=change-me

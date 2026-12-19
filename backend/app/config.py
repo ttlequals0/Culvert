@@ -1,6 +1,7 @@
 """Defaults agreed in docs/design.md. A deployment overrides them with Worker vars."""
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 PROTOCOL_VERSION = 1
 
@@ -35,3 +36,58 @@ class Retention:
 
 DEFAULT_LIMITS = Limits()
 DEFAULT_RETENTION = Retention()
+
+
+@dataclass(frozen=True)
+class Settings:
+    """What a deployment sets with Worker vars."""
+
+    environment: str = "development"
+    limits: Limits = DEFAULT_LIMITS
+    retention: Retention = DEFAULT_RETENTION
+
+
+# Worker var name, mapped to the field it sets.
+LIMIT_VARS = {
+    "MAX_STREAMS": "max_streams",
+    "CHUNK_BYTES": "chunk_bytes",
+    "WINDOW_BYTES": "window_bytes",
+    "ACK_EVERY_BYTES": "ack_every_bytes",
+    "RESPONSE_HEAD_TIMEOUT_S": "response_head_timeout_s",
+}
+RETENTION_VARS = {
+    "IDLE_EXPIRY_DAYS": "idle_expiry_days",
+    "USAGE_RETENTION_DAYS": "usage_retention_days",
+    "TOMBSTONE_RETENTION_DAYS": "tombstone_retention_days",
+}
+
+
+def _int_var(value: object) -> int | None:
+    """A var as a positive int, or None when unset or not a positive whole number."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = int(str(value).strip())
+    except ValueError:
+        return None
+    return number if number > 0 else None
+
+
+def settings_from_vars(get: Callable[[str], object]) -> Settings:
+    """Build settings from a var lookup. Unset or invalid vars keep the default."""
+    limits = {
+        field: number
+        for name, field in LIMIT_VARS.items()
+        if (number := _int_var(get(name))) is not None
+    }
+    retention = {
+        field: number
+        for name, field in RETENTION_VARS.items()
+        if (number := _int_var(get(name))) is not None
+    }
+    environment = get("ENVIRONMENT")
+    return Settings(
+        environment=environment if isinstance(environment, str) and environment else "development",
+        limits=replace(DEFAULT_LIMITS, **limits),
+        retention=replace(DEFAULT_RETENTION, **retention),
+    )
