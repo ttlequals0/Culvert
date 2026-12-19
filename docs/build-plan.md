@@ -101,6 +101,7 @@ This phase is on the MinusPod feature branch. It starts after the macOS app pull
 | M-5.4 | API: both addresses on feed objects; Culvert settings, status, reset | `src/api/`, `openapi.yaml` | OpenAPI check passes |
 | M-5.5 | OPML export: an option to write Culvert addresses or local ones | the OPML export behind the UI | The option exists only when Culvert is on |
 | M-5.6 | gPodder sync and Audiobookshelf sync: a setting on each for which address to push, default local | `src/gpodder_sync.py`, `src/audiobookshelf_sync.py`, their settings routes | Changing it re-pushes on the next run; turning Culvert off leaves a remote target's addresses in place |
+| M-5.7 | Mac local address: a served feed uses the address the request came in on, limited to the Mac's own name, IP addresses and localhost. Uses the rewrite from M-5.1. | `src/base_url.py`, `src/main_app/routes.py`, the launcher's address list | A feed fetched by IP has links on the IP; an unknown host gets the default address |
 
 ## Phase 6: relay operations
 
@@ -140,6 +141,9 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 | M-7.10 | Culvert state on the menu bar status line | `AppDelegate.swift`, the health endpoint | Shows connected, reconnecting or offline |
 | M-7.11 | Smoke test: import `websockets` and open a TLS connection from the bundle | `packaging/macos/smoke_test.sh` | Fails if the certificate is not trusted |
 | M-7.12 | Test with "Allow Other Devices on My Network" off | manual, then documented | A remote feed plays with the server bound to `127.0.0.1` |
+| M-7.13 | "Add to my phone": a menu item that shows a QR code, and the page it opens. The page tests from the phone whether the Mac's name resolves, then lists the feeds with subscribe buttons on the address that works. | `AppDelegate.swift`, a new served page | A phone that cannot resolve the name gets IP links; one that can gets name links |
+| M-7.14 | Notice when the Mac's IP address changes and tell the user to scan again | `AppDelegate.swift`, `LocalNetwork.swift` | The notice appears only when a device could be affected |
+| M-7.15 | Culvert shown as the suggested choice in the Mac "Feed access" step | `frontend/src/components/SetupAccess.tsx` | Local network only stays one click away |
 
 ## Phase 8: docs
 

@@ -409,12 +409,35 @@ What Culvert adds on the Mac:
 
 - A sleeping Mac answers 503 on every remote feed, so the launcher keeps the Mac from idle-sleeping while Culvert is on. A menu item turns this off, and it is on by default. A closed laptop lid still sleeps, and the docs say so.
 - On wake and on a network change, the launcher tells the server to reconnect at once.
-- The app skips the feed address step today because it supplies the address itself. The "Feed access" step appears on the Mac with two choices, Culvert relay and Local network only. The app-supplied address stays the local address.
+- The app skips the feed address step today because it supplies the address itself. The "Feed access" step appears on the Mac with two choices, Culvert relay and Local network only. Culvert is the suggested one, because it is the only address that works on every phone and never changes. The app-supplied address stays the local address.
 - The menu bar status line shows the Culvert state.
 - The launcher's quit watchdog allows 15 seconds, so the client closes its socket as soon as shutdown starts.
 - With "Allow Other Devices on My Network" off, the server listens on `127.0.0.1` only. Culvert still works, because relayed requests are handled in process. That gives a remote-only setup with no inbound port and no firewall prompt.
 
-The local address on a Mac is the `.local` name or an IPv4 address, and it can change when the Mac changes networks. The remote address does not.
+#### The local address on a Mac
+
+The app supplies the local address as the Mac's `.local` name, or its IPv4 address when it has no name. Neither works for every device:
+
+- The `.local` name survives an IP change, but it resolves by multicast. Apple devices resolve it. Some Android versions and apps do not, and some Wi-Fi networks block multicast between devices.
+- The IP address resolves everywhere, but it changes with DHCP and with every new network.
+
+Today a feed fetched by IP still carries links on the `.local` name, so a phone can load the feed and then fail on every episode. Two changes fix this without asking the user to choose an address.
+
+Mirroring:
+
+- A served feed uses the address the request came in on. A phone that fetched by IP gets links on the IP, and a device that fetched by name gets links on the name.
+- Only the Mac's own addresses are accepted: its `.local` name, its current IP addresses and localhost. The launcher already knows them. Any other host gets the default address, so MinusPod still never builds a link from an arbitrary request header.
+- It uses the serve-time link rewrite from section 6.3. The cache keeps one address and is never rewritten.
+
+"Add to my phone":
+
+- A menu item shows a QR code. It replaces "Copy Address for Other Devices", which makes the user pick an address and type it.
+- The code opens a page served by MinusPod, reached by IP, which resolves on any device on the network.
+- The page tests from the phone whether the Mac's name resolves there. Only the phone can know that.
+- If the name resolves, the subscribe links use it, so they survive an IP change. Otherwise they use the IP.
+- The page lists the user's feeds, each with a subscribe button.
+
+A phone that subscribed by IP still breaks when the IP changes. The launcher notices the change and tells the user to scan again. The remote address does not change at all.
 
 **VERIFY**: the bundled Python trusts the relay's certificate. The client builds its TLS context from `certifi` on every platform, and the Mac smoke test opens a TLS connection to prove it.
 
