@@ -167,3 +167,8 @@ def test_no_log_call_includes_a_request_detail() -> None:
                 rf"\b\w*{word}\w*\b", argument_text, re.IGNORECASE
             ), f"{path}:{node.lineno} logs something named like {word}: {argument_text}"
     assert seen >= 1
+
+
+def test_no_text_keepalive_pair_is_registered() -> None:
+    # Keepalive is the WebSocket control-frame ping, which the runtime answers itself.
+    assert "setWebSocketAutoResponse" not in (BACKEND / "entry.py").read_text()

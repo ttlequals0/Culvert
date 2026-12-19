@@ -33,11 +33,15 @@ An unseen token registers on its first authenticated connect (trust on first use
 | Code | Sent by | Meaning |
 |---|---|---|
 | 1000 | app | Normal close, on disable or shutdown. |
-| 1001 | relay | The relay is restarting. The app reconnects with exponential backoff and jitter. |
+| 1001 | relay | Reserved for a relay that is going away. This relay never sends it: a Worker cannot send a close frame when it is redeployed, and a Durable Object that is evicted drops its sockets the same way, so the app sees a connection that ends with no close code. The app reconnects with exponential backoff and jitter on that, as it would on 1001. |
 | 4001 | relay | Replaced by a newer connection for the same token. |
-| 4002 | relay | Banned or over a limit. |
+| 4002 | relay | Banned or over a limit. Defined, and not sent until the relay's limits are built. |
 | 4003 | relay | Protocol error, sent after an `err` frame with no `id`. |
-| 4004 | relay | The address expired. |
+| 4004 | relay | The address expired. Defined, and not sent until idle expiry is built. |
+
+## Keepalive
+
+The app keeps the socket alive with WebSocket control-frame pings (RFC 6455, section 5.5.2). The relay's platform answers each ping with a pong by itself: the relay code never sees one, and an idle Durable Object stays hibernated. There are no ping or pong frames in this protocol and the relay sends no pings of its own. The relay does not ask for a particular interval. The app picks one short enough to notice a dead socket, and closes and reconnects when a pong does not come back in time.
 
 ## Frames
 
@@ -138,7 +142,7 @@ Relay to app. Bytes that have drained to the listener.
 
 ### `cancel`
 
-Relay to app. The listener went away. The app stops sending for that id and sends nothing further for it, not even `end`. `cancel` ends one stream and never touches MinusPod's processing queue.
+Relay to app. The listener went away, or stopped reading: a listener that drains no byte for the stall timeout (see Limits) while bytes wait for it is cut off the same way. The app stops sending for that id and sends nothing further for it, not even `end`. `cancel` ends one stream and never touches MinusPod's processing queue.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
@@ -149,7 +153,7 @@ Relay to app. The listener went away. The app stops sending for that id and send
 {"type": "cancel", "id": 1}
 ```
 
-Frames already in flight for a cancelled id are discarded without an `err`.
+Frames already in flight for an id the relay ended, with `cancel` or with an `err` that carries the id, are discarded without an `err`.
 
 ### `rotate`
 
@@ -172,7 +176,7 @@ Relay to app. The new secret is stored. No fields beyond `type`. After it the re
 {"type": "rotated"}
 ```
 
-If the relay cannot store the new secret it sends `err` with `rotate_failed` and no `id`. The old secret stays valid and the socket stays open.
+The relay answers `rotated` only after it has stored the new secret. If the secret is not 64 lowercase hex characters, or the relay cannot store it, it sends `err` with `rotate_failed` and no `id`. The old secret stays valid and the socket stays open. A `rotate` with no string `secret` is a `bad_frame`. Rotation changes nothing else: the token and every feed URL stay as they are.
 
 ### `err`
 
@@ -194,16 +198,16 @@ An `err` with an `id` ends that stream only. An `err` with no `id` from the rela
 
 | Code | Sent by | Meaning |
 |---|---|---|
-| `bad_frame` | relay | A frame is malformed: not JSON, a missing field, a binary frame under 5 bytes or over `chunkBytes`. No `id`, so close 4003 follows. |
+| `bad_frame` | relay | A frame is malformed: not JSON, not an object with a string `type`, a missing or mistyped field, a binary frame under 5 bytes or over `chunkBytes`. No `id`, so close 4003 follows. |
 | `unknown_id` | relay | The app sent a frame for an id that is not open. |
 | `too_many_streams` | app | The app has no free capacity for the `req`. Before `res`, the listener gets 502 with `X-Culvert: origin_error`. |
 | `window_exceeded` | relay | A binary frame would take the stream past `windowBytes` unacknowledged. The relay drops that frame and aborts the response. |
 | `timeout` | relay | No `res` within 30 seconds. The listener gets 504 with `X-Culvert: timeout`. |
 | `origin_error` | app | The app could not produce a response. Before `res`, the relay answers the listener 502 with `X-Culvert: origin_error`. After `res`, it aborts the response. |
-| `rotate_failed` | relay | The relay could not store the new secret. No `id`. |
+| `rotate_failed` | relay | The secret is malformed, or the relay could not store it. No `id`. |
 | `internal` | either | An unexpected failure on one stream. The relay aborts that response. |
 
-An `err` from the app with an `id` other than `origin_error` is treated the same way: 502 `origin_error` before `res`, an abort after.
+An `err` from the app with an `id` other than `origin_error`, including a code a newer minor version adds, is treated the same way: 502 `origin_error` before `res`, an abort after. An `err` from the app with no `id`, or for an id that is not open, is ignored.
 
 ## Listener responses
 
@@ -236,8 +240,11 @@ The relay reports its limits in `ready`. The defaults:
 | `idleExpiryDays` | 90 |
 | Time to `res` | 30 seconds |
 | Ack interval | 1048576 bytes (1 MiB) drained |
+| Stall timeout | 60 seconds |
 
-The same limits are served at `GET /v1/contract`.
+The window, chunk and stream limits are served at `GET /v1/contract`. The relay refuses to start with a `chunkBytes` or an ack interval larger than `windowBytes`.
+
+The stall timeout is a relay setting and is not reported in `ready`. A stream is stalled when bytes wait to drain to the listener and none has drained for that long. The relay then sends `cancel`, aborts the response and frees the slot. A stream that drains, however slowly, is not stalled, and neither is one whose app has nothing more to send.
 
 ## Stream lifecycle
 
@@ -256,7 +263,9 @@ Workers WebSockets give no backpressure signal, so the protocol carries its own.
 
 - The app may have at most `windowBytes` sent and unacknowledged on each stream. Unacknowledged is the sum of its binary payload sizes minus the sum of its `ack.bytes`.
 - Before a binary frame that would pass `windowBytes`, the app waits for an `ack`.
-- The relay sends `ack` as bytes drain to the listener. It may send one at any time, and sends one at least every 1 MiB drained.
+- The relay sends `ack` as bytes drain to the listener. It may send one at any time. It sends one once 1 MiB has drained since the last, and also whenever fewer than `chunkBytes` of window are left by its own count (bytes received minus bytes acknowledged), so the app never waits for an `ack` the relay has no reason to send. A body shorter than 1 MiB, or the tail of a longer one, is acknowledged only when the window is that tight. Nothing is acknowledged after a stream ends.
+- The relay enforces the window with the `ack` frames it has sent. A binary frame that would take the stream past `windowBytes` unacknowledged is dropped, and the relay sends `err` `window_exceeded` with the `id` and aborts the response. An app that follows the rule is never counted over: it has seen at most the acks the relay sent, so its own count is at least the relay's.
+- Acknowledged bytes have drained, so the relay holds at most `windowBytes` of undrained payload per stream.
 - The window is per stream. Each open stream has its own.
 
 Worked example with the defaults: `windowBytes` 4194304 and `chunkBytes` 262144.

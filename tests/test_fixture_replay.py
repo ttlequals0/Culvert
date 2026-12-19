@@ -11,6 +11,7 @@ import pytest
 
 from app.config import DEFAULT_LIMITS
 from app.core import instances
+from app.core.database import Database, Params, Row
 from app.core.identity import sha256_hex
 from relay_harness import Harness
 
@@ -20,18 +21,17 @@ Doc = dict[str, Any]
 TOKEN = "a1b2c3d4" * 8
 SECRET = "0f1e2d3c" * 8
 
-# Fixtures the relay does not implement yet, each with the work that covers it.
+# Fixtures the relay does not implement, each with the reason.
 SKIPPED = {
-    "window": "flow-control enforcement, phase 4",
-    "err_window_exceeded": "flow-control enforcement, phase 4",
-    "rotate_ok": "secret rotation, phase 4",
-    "rotate_failed": "secret rotation, phase 4",
-    "close_restart": "relay restart close, phase 4",
+    "close_restart": "a Worker cannot send 1001; a restart drops the socket with no close frame",
     "connect_limited": "bans and limits, phase 6",
     "listener_limited": "bans and limits, phase 6",
     "close_limited": "bans and limits, phase 6",
     "close_expired": "idle expiry, phase 6",
 }
+
+# Fixtures that run with the small limits their `ready` frame states.
+SMALL_WINDOW = {"window", "err_window_exceeded"}
 
 # State the relay holds before the transcript starts, for fixtures that do not create it.
 REGISTERED = {"connect_known", "connect_bad_secret", "listener_offline"}
@@ -66,12 +66,31 @@ def expect_event(harness: Harness, kind: str) -> tuple[Any, ...]:
     return tuple(event)
 
 
+class RejectingRotation:
+    """A database whose write of a new secret hash fails, as D1 can."""
+
+    def __init__(self, inner: Database) -> None:
+        self._inner = inner
+
+    async def fetch_one(self, sql: str, params: Params = ()) -> Row | None:
+        return await self._inner.fetch_one(sql, params)
+
+    async def execute(self, sql: str, params: Params = ()) -> None:
+        if "SET secret_hash" in sql:
+            raise RuntimeError("D1 write failed")
+        await self._inner.execute(sql, params)
+
+
 async def replay(name: str) -> None:
     doc = load(name)
     # The fixtures drive each drain, so any drained byte is acked.
     limits = replace(DEFAULT_LIMITS, ack_every_bytes=1)
+    if name in SMALL_WINDOW:
+        limits = replace(limits, window_bytes=8, chunk_bytes=4)
     harness = Harness(limits)
     await prepare(harness, name)
+    if name == "rotate_failed":
+        harness.db = RejectingRotation(harness.db)
     streams: dict[int, int] = {}
     token_hash = sha256_hex(TOKEN)
     for i, step in enumerate(doc["steps"]):
@@ -97,7 +116,8 @@ async def replay(name: str) -> None:
             assert headers == step["headers"], where
             assert base64.b64encode(body).decode() == step["body_b64"], where
         elif kind == "text" and actor == "app":
-            actions = harness.cores[token_hash].on_text(json.dumps(step["frame"]))
+            core = harness.cores[token_hash]
+            actions = await core.complete(core.on_text(json.dumps(step["frame"])), core.epoch)
             harness.apply(token_hash, actions, None)
         elif kind == "text":
             frame = step["frame"]

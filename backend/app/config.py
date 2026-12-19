@@ -23,6 +23,13 @@ class Limits:
     window_bytes: int = 4 * MIB
     ack_every_bytes: int = 1 * MIB
     response_head_timeout_s: int = 30
+    stall_timeout_s: int = 60
+
+    def __post_init__(self) -> None:
+        if self.chunk_bytes > self.window_bytes:
+            raise ValueError("CHUNK_BYTES must not exceed WINDOW_BYTES")
+        if self.ack_every_bytes > self.window_bytes:
+            raise ValueError("ACK_EVERY_BYTES must not exceed WINDOW_BYTES")
 
 
 @dataclass(frozen=True)
@@ -54,6 +61,7 @@ LIMIT_VARS = {
     "WINDOW_BYTES": "window_bytes",
     "ACK_EVERY_BYTES": "ack_every_bytes",
     "RESPONSE_HEAD_TIMEOUT_S": "response_head_timeout_s",
+    "STALL_TIMEOUT_S": "stall_timeout_s",
 }
 RETENTION_VARS = {
     "IDLE_EXPIRY_DAYS": "idle_expiry_days",

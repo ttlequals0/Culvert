@@ -99,6 +99,7 @@ All remote URLs stay under 255 characters. Pocket Casts has a known, unfixed pro
 - A Durable Object that wakes with empty storage checks D1 before it accepts a first registration. If D1 has a record, the presented secret must match it.
 - D1 is on the listener path (section 2), so a missing row means 404 for that instance's listeners until the row is back. The Durable Object checks its D1 row on every connect and on a daily alarm, and writes it back if missing, so a D1 restore heals itself.
 - Either store can be lost without opening a takeover window. Only hashes are stored in both.
+- Rotation writes D1 first and the Durable Object's storage last. The Durable Object's hash is what a connect checks while its storage exists, so it changes only once D1 already holds the new one, and a failed rotation never changes what the relay accepts. If the storage write fails after D1 succeeded, the relay writes the old hash back to D1 and answers `rotate_failed`. If that write-back fails too, D1 is ahead of the Durable Object, which keeps the old secret; the connect-time D1 check (C-6.3) rewrites D1 from the Durable Object. `rotated` is sent only after both writes. A malformed secret is `rotate_failed` and writes nothing.
 
 ## 4. Wire protocol, version 1
 
@@ -149,9 +150,11 @@ Transport:
 
 Workers WebSockets give no backpressure signal, so the protocol carries its own.
 
-- The app may have at most `windowBytes` unacknowledged per stream. Default 4 MiB.
-- The relay sends `ack` as bytes drain to the listener. Default every 1 MiB.
+- The app may have at most `windowBytes` unacknowledged per stream. Default 4 MiB. The relay enforces it: a frame past the window is dropped, the app gets `err` `window_exceeded` and the response is aborted. The relay counts with the acks it has sent, which an app that follows the rule never exceeds.
+- The relay sends `ack` as bytes drain to the listener. Default every 1 MiB, and also whenever fewer than one chunk of window is left by the relay's count. Acking at the interval alone would leave an app blocked behind a tail smaller than the interval. `ACK_EVERY_BYTES` and `CHUNK_BYTES` may not exceed `WINDOW_BYTES`; the relay fails at settings load otherwise.
+- Acknowledged bytes have drained, so the Durable Object holds at most one window of undrained payload per stream.
 - When a listener disconnects, the relay sends `cancel`. The app stops that one byte stream. `cancel` replaces the TCP close MinusPod sees today and never touches the processing queue. Only MinusPod cancels a job.
+- A listener that stops reading is cut off the same way. A watcher task per body stream sleeps until `STALL_TIMEOUT_S` (default 60) after the last drained byte, and ends the stream if bytes still wait and none drained: `cancel` to the app, the response aborted, the slot freed. It is a plain timer in the request's context: the stream's open response keeps the Durable Object in memory, and ending the stream cancels the timer. A stream with nothing waiting is the app's to finish, so a slow app is not cut off. One stuck listener otherwise holds one of the eight slots forever.
 
 ### 4.6 Failure behavior
 
@@ -163,6 +166,7 @@ Workers WebSockets give no backpressure signal, so the protocol carries its own.
 | Instance banned, over a limit, or already at its stream cap | 429, `Retry-After`, `X-Culvert: limited` |
 | No `res` within 30 s | 504, `X-Culvert: timeout` |
 | Socket drops mid-stream | Response aborted. The app resumes with `Range`. |
+| Listener stops reading for `STALL_TIMEOUT_S` | Response aborted, `cancel` to the app |
 | Socket drops or is replaced before `res` | 503, `Retry-After: 300`, `X-Culvert: offline` |
 | Method other than GET or HEAD | 405 |
 | App could not produce a response | 502, `X-Culvert: origin_error` |
@@ -170,7 +174,8 @@ Workers WebSockets give no backpressure signal, so the protocol carries its own.
 
 - An offline instance always answers 503. The relay keeps no feed copy.
 - The app reconnects with exponential backoff and jitter.
-- Keepalive pings use the hibernation auto-response, so an idle instance stays hibernated.
+- Keepalive is the WebSocket control-frame ping from the app. The runtime answers it without waking a hibernated Durable Object. There is no text ping pair, and the relay sends no pings. Checked on local workerd: after the object had been idle for 15 seconds, pings were answered in about 1 ms and neither the constructor nor `webSocketMessage` ran, while an ordinary frame after the same idle time did wake it.
+- A redeploy or an evicted Durable Object ends the socket with no close frame. The app sees an abnormal close without a code and reconnects with backoff, as for 1001, which the relay cannot send. Local workerd stopped mid-stream gave the client close code 1006 and no close frame.
 
 ### 4.7 Contract version
 
@@ -217,7 +222,7 @@ Metrics lag by up to an hour. Limit enforcement is immediate, because it happens
 
 ### 5.4 Stored data
 
-Durable Object, per instance: secret hash, tombstone, banned flag, counters for the current window.
+Durable Object, per instance: token hash, secret hash, tombstone, banned flag, counters for the current window.
 
 D1, three tables. The Worker reads `instances` by token hash on every listener request:
 
@@ -238,6 +243,7 @@ D1, three tables. The Worker reads `instances` by token hash on every listener r
 Free plan caps fail for the whole account at once, so per-instance caps exist from the first release.
 
 - Concurrent streams per instance: 8.
+- A stream whose listener drains nothing for 60 seconds is ended (`STALL_TIMEOUT_S`), so a stuck listener cannot hold a slot.
 - Per-instance daily request and byte thresholds, set by Worker vars.
 - Registration rate limit per source IP hash. The hash is salted, and an IPv6 address is cut to its /48 first, as in AdSieve, so one network counts once.
 - Limits are best effort. An ID is free to regenerate, with the IP hash as the backstop.
@@ -503,7 +509,9 @@ The load test on the free plan comes early, right after the relay skeleton, beca
 - Latency the D1 lookup adds to a listener request.
 - Hibernation holds across idle periods at the chosen keepalive interval.
 - On macOS, the bundled Python trusts the relay's certificate, and the socket stays up while the app sits in the background for hours.
-- In-flight streams when the Worker is redeployed.
+- In-flight streams when the Worker is redeployed. Local workerd gives a close with no code; confirm on the deployed relay that a redeploy does the same and that the app's backoff reconnects.
+- How long the edge keeps a silent WebSocket open, and that the app's 30 second control-frame ping keeps a hibernated object hibernated on the deployed relay (local workerd only shows the object is not woken).
+- Whether the Durable Object stays in memory for the whole of a slow listener's response, so the stall watcher's timer fires. Local workerd fires it; the deployed runtime needs the same check.
 - Pocket Casts accepts feed and audio URLs at the lengths in section 3.2.
 - No other project or trademark already uses the name Culvert.
 

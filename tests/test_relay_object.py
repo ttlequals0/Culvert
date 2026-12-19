@@ -1,17 +1,14 @@
-import asyncio
 import json
-import sqlite3
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import replace
-from typing import Any
+
+from rig import OTHER, SECRET, TOKEN, Rig, connect_headers, open_get, res, run, texts
 
 from app.config import DEFAULT_LIMITS, DEFAULT_RETENTION, Settings
 from app.contract import CloseCode
 from app.core import failures
-from app.core.database import SqliteDatabase
 from app.core.identity import sha256_hex
 from app.core.instances import lookup
-from app.core.migrations import apply_migrations
 from app.core.relay_object import (
     Abort,
     CloseCurrent,
@@ -21,55 +18,8 @@ from app.core.relay_object import (
     Head,
     Opened,
     RelayCore,
-    SendText,
     Write,
 )
-from app.core.storage import SqlKeyValue
-from relay_harness import sql_runner
-
-TOKEN = "a1" * 32
-SECRET = "b2" * 32
-OTHER = "c3" * 32
-
-
-def connect_headers(secret: str = SECRET, protocol: str = "1") -> dict[str, str]:
-    return {
-        "x-culvert-protocol": protocol,
-        "x-culvert-token": TOKEN,
-        "x-culvert-secret": secret,
-        "user-agent": "MinusPod/0.0.0",
-    }
-
-
-class Rig:
-    def __init__(self, settings: Settings | None = None) -> None:
-        self.db = SqliteDatabase()
-        self.connection = sqlite3.connect(":memory:")
-        self.connection.row_factory = sqlite3.Row
-        self.settings = settings or Settings()
-
-    def core(self) -> RelayCore:
-        """A fresh object over the same storage, as after a wake from hibernation."""
-        store = SqlKeyValue(sql_runner(self.connection))
-        return RelayCore(store, self.db, self.settings)
-
-
-def run[T](rig: Rig, work: Callable[[], Awaitable[T]]) -> T:
-    async def go() -> T:
-        await apply_migrations(rig.db)
-        return await work()
-
-    return asyncio.run(go())
-
-
-def texts(actions: list[Any]) -> list[dict[str, Any]]:
-    return [json.loads(a.text) for a in actions if isinstance(a, SendText)]
-
-
-def open_get(core: RelayCore, rest: str = "/x", sockets: bool = True) -> Opened:
-    opened = core.open_stream("GET", rest, "", {"range": "bytes=0-1"}.get, "203.0.113.7", sockets)
-    assert isinstance(opened, Opened)
-    return opened
 
 
 def test_first_connect_registers_in_both_stores() -> None:
@@ -235,12 +185,6 @@ def test_restore_never_reuses_an_id() -> None:
     assert open_get(core).id == 8
 
 
-def res(core: RelayCore, sid: int, status: int = 200, **headers: str) -> list[Any]:
-    return core.on_text(
-        json.dumps({"type": "res", "id": sid, "status": status, "headers": headers})
-    )
-
-
 def test_stream_runs_open_headed_body_ended() -> None:
     core = Rig().core()
     sid = open_get(core).id
@@ -366,12 +310,6 @@ def test_unknown_frame_types_and_relay_only_types_are_ignored() -> None:
     core = Rig().core()
     assert core.on_text('{"type":"future"}') == []
     assert core.on_text('{"type":"ack","id":1,"bytes":1}') == []
-
-
-def test_rotate_is_answered_rotate_failed_and_keeps_the_socket() -> None:
-    actions = Rig().core().on_text(json.dumps({"type": "rotate", "secret": "e5" * 32}))
-    assert texts(actions) == [{"type": "err", "code": "rotate_failed"}]
-    assert not any(isinstance(a, CloseCurrent) for a in actions)
 
 
 def test_socket_closed_ends_every_stream_of_the_current_epoch_only() -> None:

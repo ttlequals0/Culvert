@@ -5,12 +5,13 @@ out, so audio payloads only ever move between JavaScript objects.
 """
 
 import asyncio
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.config import Settings
-from app.contract import FORWARDED_HEADERS, CloseCode, ErrorCode, FrameType
+from app.contract import FORWARDED_HEADERS, HEX64, CloseCode, ErrorCode, FrameType
 from app.core import failures, frames, instances
 from app.core.connect import parse_connect
 from app.core.database import Database
@@ -22,6 +23,7 @@ KEY_SECRET_HASH = "secret_hash"
 KEY_TOMBSTONE = "tombstone"
 KEY_LAST_DAY = "last_connected_day"
 KEY_EPOCH = "epoch"
+KEY_TOKEN_HASH = "token_hash"
 MIN_STATUS = 200
 MAX_STATUS = 599
 NO_BODY_STATUSES = (204, 304)
@@ -95,7 +97,14 @@ class Abort:
     error: str
 
 
-Action = SendText | ClosePrevious | CloseCurrent | Head | Fail | Write | End | Abort
+@dataclass(frozen=True)
+class Rotate:
+    """Replace the stored secret with this hash. Settled by `RelayCore.complete`."""
+
+    secret_hash: str
+
+
+Action = SendText | ClosePrevious | CloseCurrent | Head | Fail | Write | End | Abort | Rotate
 
 
 @dataclass(frozen=True)
@@ -118,10 +127,17 @@ class Opened:
 
 
 class RelayCore:
-    def __init__(self, store: KeyValue, db: Database, settings: Settings) -> None:
+    def __init__(
+        self,
+        store: KeyValue,
+        db: Database,
+        settings: Settings,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._store = store
         self._db = db
         self.settings = settings
+        self._clock = clock
         self._streams = StreamTable()
         self._lock = asyncio.Lock()
         self._epoch: int | None = None
@@ -145,6 +161,39 @@ class RelayCore:
         """True when `epoch` is the newest accepted connect. Frames from older sockets are ignored."""
         return epoch == self.epoch
 
+    async def complete(self, actions: list[Action], epoch: int) -> list[Action]:
+        """Settle the actions that need storage: a `Rotate` becomes its answer."""
+        return [done for action in actions for done in await self._rotate(action, epoch)]
+
+    async def _rotate(self, action: Action, epoch: int) -> list[Action]:
+        if not isinstance(action, Rotate):
+            return [action]
+        async with self._lock:
+            if not self.is_current(epoch):
+                return []
+            stored = await self._store_secret(action.secret_hash)
+        return [SendText(frames.rotated() if stored else frames.err(ErrorCode.ROTATE_FAILED))]
+
+    async def _store_secret(self, new_hash: str) -> bool:
+        """D1 first, the object's storage last: a failure leaves what the object accepts unchanged."""
+        old_hash = self._store.get(KEY_SECRET_HASH)
+        token_hash = self._store.get(KEY_TOKEN_HASH)
+        if old_hash is None or token_hash is None or self._store.get(KEY_TOMBSTONE) == "1":
+            return False
+        try:
+            await instances.set_secret_hash(self._db, token_hash, new_hash)
+        except Exception:
+            return False
+        try:
+            self._store.put(KEY_SECRET_HASH, new_hash)
+        except Exception:
+            try:
+                await instances.set_secret_hash(self._db, token_hash, old_hash)
+            except Exception:
+                pass  # D1 stays ahead of the object, which keeps the old secret
+            return False
+        return True
+
     async def connect(self, headers: Mapping[str, str], today: str) -> Connection:
         """Authenticate a connect, registering the token on its first one."""
         parsed = parse_connect(headers)
@@ -156,6 +205,8 @@ class RelayCore:
             refusal = await self._authenticate(token_hash, secret_hash, today)
             if refusal is not None:
                 return Connection(refused=refusal)
+            if self._store.get(KEY_TOKEN_HASH) != token_hash:
+                self._store.put(KEY_TOKEN_HASH, token_hash)
             previous = self.epoch
             self._epoch = previous + 1
             self._store.put(KEY_EPOCH, str(self._epoch))
@@ -227,7 +278,10 @@ class RelayCore:
             case FrameType.ERR:
                 return self._on_app_err(frame)
             case FrameType.ROTATE:
-                return [SendText(frames.err(ErrorCode.ROTATE_FAILED))]
+                secret = frame["secret"]
+                if not HEX64.fullmatch(secret):
+                    return [SendText(frames.err(ErrorCode.ROTATE_FAILED))]
+                return [Rotate(sha256_hex(secret))]
             case _:
                 return []
 
@@ -244,22 +298,50 @@ class RelayCore:
             return self._unknown(stream_id)
         if stream.state is StreamState.OPEN:
             return self._order_error(stream)
-        stream.state = StreamState.BODY
         payload = size - frames.ID_BYTES
+        if stream.unacked + payload > self.settings.limits.window_bytes:
+            return self._end_with_err(stream, ErrorCode.WINDOW_EXCEEDED)
+        stream.state = StreamState.BODY
+        if stream.received == stream.drained:
+            stream.progress_at = self._clock()
         stream.received += payload
         return [Write(stream_id, payload)]
 
     def on_drained(self, epoch: int, stream_id: int, nbytes: int) -> list[Action]:
-        """Bytes reached the listener. Returns an `ack` once enough have drained."""
+        """Bytes reached the listener. Acks at the interval, or when the app could be out of window."""
         stream = self._streams.get(stream_id) if self.is_current(epoch) else None
         if stream is None:
             return []
         stream.drained += nbytes
-        if stream.unreported < self.settings.limits.ack_every_bytes:
-            return []
+        stream.progress_at = self._clock()
+        limits = self.settings.limits
         report = stream.unreported
+        app_may_block = stream.unacked + limits.chunk_bytes > limits.window_bytes
+        if report <= 0 or (report < limits.ack_every_bytes and not app_may_block):
+            return []
         stream.acked += report
         return [SendText(frames.ack(stream_id, report))]
+
+    def stall_delay(self, epoch: int, stream_id: int) -> float | None:
+        """Seconds until the stream counts as stalled, 0.0 once it does, None when it is gone."""
+        stream = self._streams.get(stream_id) if self.is_current(epoch) else None
+        if stream is None:
+            return None
+        limit = float(self.settings.limits.stall_timeout_s)
+        if stream.received == stream.drained:
+            return limit  # nothing waits on the listener, so the app is the idle side
+        return max(0.0, limit - (self._clock() - stream.progress_at))
+
+    def on_stalled(self, epoch: int, stream_id: int) -> list[Action]:
+        """The listener drained nothing for the stall timeout: cancel the stream and abort it."""
+        stream = self._streams.get(stream_id)
+        if stream is None or self.stall_delay(epoch, stream_id) != 0.0:
+            return []
+        self._streams.close(stream_id, cancelled=True)
+        return [
+            SendText(frames.cancel(stream_id)),
+            Abort(stream_id, stream.status, stream.received, "stalled"),
+        ]
 
     def on_listener_gone(self, epoch: int, stream_id: int) -> list[Action]:
         """The listener disconnected: tell the app to stop that one stream."""
@@ -302,7 +384,7 @@ class RelayCore:
         status = frame["status"]
         headers = frame["headers"]
         if not (MIN_STATUS <= status <= MAX_STATUS) or not isinstance(headers, dict):
-            self._streams.close(stream_id)
+            self._streams.close(stream_id, cancelled=True)
             return [
                 SendText(frames.err(ErrorCode.INTERNAL, stream_id)),
                 Fail(stream_id, failures.ORIGIN_ERROR),
@@ -327,7 +409,10 @@ class RelayCore:
         stream = self._streams.get(stream_id) if isinstance(stream_id, int) else None
         if stream is None:
             return []
-        action = self._finish_failed(stream, str(frame["code"]))
+        # An unknown code is the app's own text, so it never reaches a log line.
+        code = frame["code"]
+        known = code if code in {c.value for c in ErrorCode} else "app_error"
+        action = self._finish_failed(stream, known)
         self._streams.close(stream.id)
         return [action]
 
@@ -355,9 +440,13 @@ class RelayCore:
 
     def _order_error(self, stream: Stream) -> list[Action]:
         """A frame the stream's state does not allow: end that stream only."""
-        action = self._finish_failed(stream, ErrorCode.INTERNAL.value)
-        self._streams.close(stream.id)
-        return [SendText(frames.err(ErrorCode.INTERNAL, stream.id)), action]
+        return self._end_with_err(stream, ErrorCode.INTERNAL)
+
+    def _end_with_err(self, stream: Stream, code: ErrorCode) -> list[Action]:
+        """Send the app `err` for one stream and end it. Its frames still in flight are dropped."""
+        action = self._finish_failed(stream, code.value)
+        self._streams.close(stream.id, cancelled=True)
+        return [SendText(frames.err(code, stream.id)), action]
 
     def _protocol_error(self) -> list[Action]:
         return [

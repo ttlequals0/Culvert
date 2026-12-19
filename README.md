@@ -17,10 +17,13 @@ address with no open ports and no tunnel. The instance dials out to the relay,
 and the relay passes podcast app requests down that connection. It stores no
 content.
 
-**Status: the relay skeleton is built and not deployed.** The Worker, the Durable Object
+**Status: the relay is built through the wire protocol and not deployed.** The Worker, the Durable Object
 and a local smoke test exist, and nothing runs on Cloudflare yet. A GET and HEAD, ranges and
-conditional requests relay end to end against a stand-in instance on a local dev server.
-The stream cap is enforced. Window enforcement, secret rotation, bans, daily limits and the admin API are not built yet.
+conditional requests relay end to end against a stand-in instance on a local dev server. The stream cap,
+the flow-control window, the stall timeout for listeners that stop reading, secret rotation, keepalive
+by control-frame ping and the 4001 and 4003 closes are built and tested. Bans, daily limits, idle
+expiry (so close codes 4002 and 4004), the D1 self-heal and the admin API are not built yet. The relay
+never sends close code 1001: a redeploy drops the socket with no close frame.
 The design is in [docs/design.md](docs/design.md) and the order of work, for
 both this repo and MinusPod, is in [docs/build-plan.md](docs/build-plan.md).
 
