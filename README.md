@@ -18,7 +18,8 @@ and the relay passes podcast app requests down that connection. It stores no
 content.
 
 **Status: design stage.** Nothing is deployed and there is no code to run yet.
-The plan is in [docs/design.md](docs/design.md).
+The design is in [docs/design.md](docs/design.md) and the order of work, for
+both this repo and MinusPod, is in [docs/build-plan.md](docs/build-plan.md).
 
 ## What it does and does not do
 
