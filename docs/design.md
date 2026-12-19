@@ -300,6 +300,13 @@ UI and API:
 - Feed objects in the API return both addresses.
 - OPML export has a local and a remote variant, for the file download and for the "Copy URL" link.
 
+Sync targets:
+
+- gPodder sync and Audiobookshelf sync each have their own setting for which address to push, local or remote. The default is local, and the remote choice appears only when Culvert is on.
+- Changing the setting re-pushes on the next run. gPodder sync already reconciles against the table of what it pushed.
+- When Culvert is turned off, a target set to remote keeps its addresses and Settings shows a warning. It does not fall back to local, because that would swap subscriptions on other devices twice for what may be a short pause.
+- When the address is reset, targets set to remote push the new addresses on their next run.
+
 How the remote feed is produced:
 
 - `serve_rss` keeps one cached feed per show with the feed address baked in, and re-fetches from the publisher when the cached address differs from the current one. Treating Culvert as a second address would make local and remote requests invalidate each other's cache.
