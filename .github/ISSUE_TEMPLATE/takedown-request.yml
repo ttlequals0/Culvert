@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Culvert is a relay. It passes requests through to someone's own MinusPod server and stores no audio, feeds or show names. It cannot remove or inspect content. What the maintainer can do on a valid request is stop relaying for the reported server.
+        Culvert is a relay. It passes requests through to someone's own MinusPod server and stores no audio, feeds or show names. It cannot remove or inspect content. On a valid request the maintainer can stop relaying for the reported server.
 
         This issue is public. A feed address contains a private key after `?key=`. Remove `?key=` and everything after it before you paste an address here. Do not paste private information or personal contact details. If your request cannot be made in public, say so here without details and the maintainer will follow up.
 

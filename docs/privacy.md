@@ -1,8 +1,8 @@
 # Privacy and retention
 
-What the relay keeps about people with no account, for how long, and what it can see. The reasons are in [design.md](design.md).
+This page says what the relay can see, what it keeps and for how long. The reasons are in [design.md](design.md).
 
-Culvert is not deployed yet. This page describes how the service is designed to behave, and it is checked against the code as the code is written.
+Culvert is not deployed yet. This is how the service is designed to behave.
 
 ## In short
 
@@ -17,7 +17,7 @@ TLS ends at Cloudflare, so the Worker handles each request and response in the c
 
 The relay passes the listener's IP address and user agent on to your MinusPod server, which uses them for rate limits, Download History and its user agent blocklist. The relay itself stores and logs neither.
 
-Show names are not in remote addresses. Each show's slug is replaced by a hash made with a key that never leaves your server. The relay still passes the feed itself, so this keeps show names out of addresses and anything that records addresses, not out of the traffic.
+Show names are not in remote addresses. Each show's slug is replaced by a hash made with a key that never leaves your server. That keeps show names out of addresses and anything that records addresses. The relay still passes the feed itself, so show names are visible to it in the traffic.
 
 ## What the relay stores
 
@@ -39,7 +39,11 @@ The IP hash is salted, and an IPv6 address is cut to its /48 before hashing.
 
 ## What the relay never stores
 
-The address token, the server's secret, the slug key, paths, slug hashes, query strings, feed keys, listener IP addresses, user agents, show or episode identifiers, and any audio or feed content.
+- the address token, the server's secret and the slug key
+- paths, slug hashes, query strings and feed keys
+- listener IP addresses and user agents
+- show or episode identifiers
+- audio or feed content
 
 ## Logs
 

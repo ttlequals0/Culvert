@@ -1,10 +1,10 @@
 # Culvert build plan
 
-Covers both repositories: **Culvert** (the relay) and **MinusPod** (the app). The design is in `docs/design.md`; this document only orders the work.
+The order of work for both repositories: Culvert (the relay) and MinusPod (the app). The design is in `docs/design.md`.
 
 Task IDs: `C-` is work in the Culvert repo, `M-` is work in the MinusPod repo.
 
-The work lands as two pull requests: one in Culvert for the server and one in MinusPod for the client. Each stays open as a draft while its phases are built, and the phases below are the checklist inside it, not separate reviews. The contract from phase 0 lives in the Culvert pull request, and the MinusPod one pins to it. The MinusPod pull request merges at phase 9.
+The work goes into two pull requests: one in Culvert for the server and one in MinusPod for the client. Each stays open as a draft while its phases are built, and the phases below are the checklist inside it. The contract from phase 0 lives in the Culvert pull request, and the MinusPod one pins to it. The MinusPod pull request merges at phase 9.
 
 ## Order and dependencies
 
@@ -15,7 +15,7 @@ The work lands as two pull requests: one in Culvert for the server and one in Mi
                                                                                    └──> 5 Remote address ──> 7 App UI ──┘
 ```
 
-- Phases 1 and 3 can run in parallel once phase 0 is done. That is the point of the contract.
+- Phases 1 and 3 can run in parallel once phase 0 is done, which is what the contract is for.
 - Phases 5 and 6 can run in parallel.
 - Phase 2 is a measurement. It changes the plan only if it fails.
 
@@ -41,7 +41,7 @@ One episode from a test instance to a podcast app.
 | C-1.1 | Worker config: Durable Object binding and migration, custom domain, privacy settings copied from AdSieve | `wrangler.toml` | Invocation logs and traces are off |
 | C-1.2 | Entry point and router: path shape check, token hash, hand-off | `backend/entry.py`, `backend/app/api/` | A malformed path answers 404 without waking a Durable Object |
 | C-1.3 | Durable Object: accept socket with the hibernation API, first-wins registration, secret check, one socket per instance | `backend/app/core/relay_object.py` | Wrong secret answers 401; a second connect closes the first |
-| C-1.4 | One GET stream: `req`, `res`, binary frames, `end`, status and header pass-through | same | A 100 MB file arrives byte-identical |
+| C-1.4 | One GET stream: `req`, `res`, binary frames, `end`, status and header pass-through | same | A 100 MB file arrives identical, byte for byte |
 | C-1.5 | `/v1/health` and `/v1/contract` | `backend/app/api/` | Both answer with the version from `version.py` |
 | C-1.6 | Deploy to `culvert.minuspod.app`; add the Cache Rule that bypasses cache; turn on "Always Use HTTPS" | Cloudflare | Hostname serves `/v1/health`, and a plain `http://` request is redirected |
 | C-1.7 | Smoke test against a local Worker, in CI | `scripts/smoke_worker.py` | CI runs it on every pull request |
@@ -60,7 +60,7 @@ If a criterion is not met, stop and choose a fallback before phase 4.
 
 ## Phase 3: app client
 
-On the MinusPod feature branch, started after the macOS app pull request (1232) has merged, since both change the setup screens, the feed address code and the feed key code.
+This phase is on the MinusPod feature branch. It starts after the macOS app pull request (1232) has merged, because both change the setup screens, the feed address code and the feed key code.
 
 | ID | Task | Where | Done when |
 |---|---|---|---|
@@ -69,7 +69,7 @@ On the MinusPod feature branch, started after the macOS app pull request (1232) 
 | M-3.3 | Client: connect, authenticate, contract check, reconnect with backoff and jitter, keepalive | `src/culvert_client.py` | Passes the connect and reconnect fixtures |
 | M-3.4 | Slug hash: HMAC with the slug key, 16 hex, and the lookup from hash back to slug | `src/culvert_slug.py` | Round trip is stable across restarts |
 | M-3.5 | In-process dispatch: translate the remote path to the local one, call the Flask app flagged as a feed-listener request, set the listener IP and user agent. Fixed paths such as the Recents feed pass through unhashed. | `src/culvert_client.py` | A non-allowlisted path gets the same empty 404 as the feed-only port; the Recents feed and its episodes load |
-| M-3.6 | Stream the response back as frames | same | GET fixture passes byte-identical |
+| M-3.6 | Stream the response back as frames | same | GET fixture passes, identical byte for byte |
 | M-3.7 | Run only in the background leader; start and stop on a settings change | `src/main_app/__init__.py` | Two Gunicorn workers produce one socket |
 | M-3.8 | Access log line through `redact_feed_credentials` | `src/culvert_client.py` | Keys never appear in the line |
 | M-3.9 | TLS context built from `certifi` | `src/culvert_client.py` | Connects from the bundled macOS Python and from the Docker image |
@@ -88,14 +88,14 @@ On the MinusPod feature branch, started after the macOS app pull request (1232) 
 | C-4.6 | Secret rotation over an authenticated socket | relay object | Old secret is rejected after rotation |
 | M-4.1 | Worker pool of 8; credit window; `cancel` stops one stream only | `src/culvert_client.py` | A cancel never touches the processing queue |
 | M-4.2 | Rotate secret | `src/culvert_identity.py` | Remote URLs are unchanged after rotation |
-| M-4.4 | Changing the relay server resets the address: new values, after a warning | `src/culvert_identity.py`, settings route | Values registered with one relay are never sent to another |
 | M-4.3 | Connection states: connected, reconnecting, offline, limited, address lost, secret rejected, in use elsewhere, version not supported | `src/culvert_status.py` | Each state is reachable in a test; values are never regenerated silently |
+| M-4.4 | Changing the relay server resets the address: new values, after a warning | `src/culvert_identity.py`, settings route | Values registered with one relay are never sent to another |
 
 ## Phase 5: remote address in the app
 
 | ID | Task | Where | Done when |
 |---|---|---|---|
-| M-5.1 | Serve-time rewrite of feed links for requests that arrive through Culvert | `src/main_app/routes.py`, next to `_personalize_rss_for_subscriber` | Local requests are byte-identical to today; the cache is never rewritten |
+| M-5.1 | Serve-time rewrite of feed links for requests that arrive through Culvert | `src/main_app/routes.py`, next to `_personalize_rss_for_subscriber` | Local responses match today's byte for byte; the cache is never rewritten |
 | M-5.2 | Same rewrite for any other served document that carries absolute links | chapters, OPML | Verified per route |
 | M-5.3 | Authenticated feeds: turned on at enable, cannot be turned off while Culvert is on, default on for new installs, unchanged on upgrade | `src/api/settings/core.py`, `src/database/settings.py` | Each of the four rules has a test |
 | M-5.4 | API: both addresses on feed objects; Culvert settings, status, reset | `src/api/`, `openapi.yaml` | OpenAPI check passes |
@@ -117,7 +117,7 @@ On the MinusPod feature branch, started after the macOS app pull request (1232) 
 | C-6.9 | Operator webhooks: 80 percent of a daily cap, cap reached, registration spike, instance over its limit | `backend/app/services/notifications.py`, hourly trigger | Signed like MinusPod's and AdSieve's; silent when no URL is set; never delays a relayed request |
 | C-6.10 | Ban from a reported feed URL | `backend/app/api/admin/` | Only the token hash is stored |
 | C-6.11 | IP hash: salted, IPv6 cut to /48 | `backend/app/utils/` | Same rule as AdSieve |
-| C-6.12 | Takedown request form. Written ahead of the build; check it against the admin route when C-6.10 exists. | `.github/ISSUE_TEMPLATE/takedown-request.yml` | Tells the reporter to remove the key before pasting a URL |
+| C-6.12 | Takedown request form | `.github/ISSUE_TEMPLATE/takedown-request.yml` | Tells the reporter to remove the key before pasting a URL, and matches the admin route from C-6.10 |
 
 ## Phase 7: app UI
 
@@ -145,10 +145,10 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 
 | ID | Task | Where |
 |---|---|---|
-| C-8.1 | Privacy statement with the four points. Written ahead of the build; check every claim against the code before beta. | `docs/privacy.md` |
+| C-8.1 | Privacy statement with the four points, every claim checked against the code before beta | `docs/privacy.md` |
 | C-8.2 | Operations: deploy, Cache Rule, vars, secrets, admin token | `docs/operations.md` |
 | C-8.3 | Development, admin API, status | `docs/` |
-| C-8.4 | Acceptable-use statement and how a complaint is handled. Written ahead of the build. | `docs/acceptable-use.md` |
+| C-8.4 | Acceptable-use statement and how a complaint is handled | `docs/acceptable-use.md` |
 | M-8.1 | New page | `docs/culvert.md` |
 | M-8.2 | Updates | `security-and-storage.md`, `feeds-and-usage.md`, `environment-variables.md`, `installation.md`, `feature-index.md`, `limitations.md` |
 | M-8.3 | Release notes: default-on feed keys as its own line | `CHANGELOG.md` |
@@ -164,6 +164,6 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 
 ## Open
 
-Nothing blocks starting. One item is settled later, from data:
+One item is open, and the load test settles it:
 
 - Default values for the daily thresholds and the registration rate limit (B-9.3).
