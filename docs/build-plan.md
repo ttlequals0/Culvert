@@ -68,7 +68,7 @@ On the MinusPod feature branch, started after the macOS app pull request (1232) 
 | M-3.2 | Add `websockets` | `requirements.in`, `requirements.txt` | Lockfile regenerated with hashes |
 | M-3.3 | Client: connect, authenticate, contract check, reconnect with backoff and jitter, keepalive | `src/culvert_client.py` | Passes the connect and reconnect fixtures |
 | M-3.4 | Slug hash: HMAC with the slug key, 16 hex, and the lookup from hash back to slug | `src/culvert_slug.py` | Round trip is stable across restarts |
-| M-3.5 | In-process dispatch: translate the remote path to the local one, call the Flask app flagged as a feed-listener request, set the listener IP and user agent | `src/culvert_client.py` | A non-allowlisted path gets the same empty 404 as the feed-only port |
+| M-3.5 | In-process dispatch: translate the remote path to the local one, call the Flask app flagged as a feed-listener request, set the listener IP and user agent. Fixed paths such as the Recents feed pass through unhashed. | `src/culvert_client.py` | A non-allowlisted path gets the same empty 404 as the feed-only port; the Recents feed and its episodes load |
 | M-3.6 | Stream the response back as frames | same | GET fixture passes byte-identical |
 | M-3.7 | Run only in the background leader; start and stop on a settings change | `src/main_app/__init__.py` | Two Gunicorn workers produce one socket |
 | M-3.8 | Access log line through `redact_feed_credentials` | `src/culvert_client.py` | Keys never appear in the line |
@@ -88,6 +88,7 @@ On the MinusPod feature branch, started after the macOS app pull request (1232) 
 | C-4.6 | Secret rotation over an authenticated socket | relay object | Old secret is rejected after rotation |
 | M-4.1 | Worker pool of 8; credit window; `cancel` stops one stream only | `src/culvert_client.py` | A cancel never touches the processing queue |
 | M-4.2 | Rotate secret | `src/culvert_identity.py` | Remote URLs are unchanged after rotation |
+| M-4.4 | Changing the relay server resets the address: new values, after a warning | `src/culvert_identity.py`, settings route | Values registered with one relay are never sent to another |
 | M-4.3 | Connection states: connected, reconnecting, offline, limited, address lost, secret rejected, in use elsewhere, version not supported | `src/culvert_status.py` | Each state is reachable in a test; values are never regenerated silently |
 
 ## Phase 5: remote address in the app
@@ -98,7 +99,7 @@ On the MinusPod feature branch, started after the macOS app pull request (1232) 
 | M-5.2 | Same rewrite for any other served document that carries absolute links | chapters, OPML | Verified per route |
 | M-5.3 | Authenticated feeds: turned on at enable, cannot be turned off while Culvert is on, default on for new installs, unchanged on upgrade | `src/api/settings/core.py`, `src/database/settings.py` | Each of the four rules has a test |
 | M-5.4 | API: both addresses on feed objects; Culvert settings, status, reset | `src/api/`, `openapi.yaml` | OpenAPI check passes |
-| M-5.5 | OPML export: local and remote variants | `serve_opml` | Remote variant only when Culvert is on |
+| M-5.5 | OPML export: an option to write Culvert addresses or local ones | the OPML export behind the UI | The option exists only when Culvert is on |
 | M-5.6 | gPodder sync and Audiobookshelf sync: a setting on each for which address to push, default local | `src/gpodder_sync.py`, `src/audiobookshelf_sync.py`, their settings routes | Changing it re-pushes on the next run; turning Culvert off leaves a remote target's addresses in place |
 
 ## Phase 6: relay operations
@@ -113,6 +114,10 @@ On the MinusPod feature branch, started after the macOS app pull request (1232) 
 | C-6.6 | Admin API on FastAPI, imported only for admin requests | `backend/app/api/admin/` | A test proves the listener path never imports FastAPI |
 | C-6.7 | Log schema | `backend/app/utils/` | A test fails if a forbidden field is logged |
 | C-6.8 | Guard against the Cache API | tests | A test fails if it is called |
+| C-6.9 | Operator webhooks: 80 percent of a daily cap, cap reached, registration spike, instance over its limit | `backend/app/services/notifications.py`, hourly trigger | Signed like MinusPod's and AdSieve's; silent when no URL is set; never delays a relayed request |
+| C-6.10 | Ban from a reported feed URL | `backend/app/api/admin/` | Only the token hash is stored |
+| C-6.11 | IP hash: salted, IPv6 cut to /48 | `backend/app/utils/` | Same rule as AdSieve |
+| C-6.12 | Takedown request form | `.github/ISSUE_TEMPLATE/takedown-request.yml` | Tells the reporter to remove the key before pasting a URL |
 
 ## Phase 7: app UI
 
@@ -121,7 +126,7 @@ On the MinusPod feature branch, started after the macOS app pull request (1232) 
 | M-7.1 | Settings section "Culvert (feed relay)", marked Beta: toggle, enable prompt, state, server URL, reset behind a warning, expiry countdown while disabled | `frontend/src/pages/settings/` | Each state from M-4.3 has a visible message |
 | M-7.2 | Copy dropdown: local feed, remote feed | `frontend/src/components/FeedAddress.tsx` | Remote appears only when Culvert is on |
 | M-7.3 | First-run "Feed access" step with three options and help links | `frontend/src/pages/FirstRunSetup.tsx`, `SetupSteps.tsx` | Each option can be changed later in Settings |
-| M-7.4 | OPML export controls for local and remote | Settings, Data management | Both download and Copy URL offer the choice |
+| M-7.4 | OPML export option for Culvert or local addresses | Settings, Data management | Shown only when Culvert is on |
 | M-7.5 | Culvert unavailable in demo mode | `frontend/src/demo/` | Demo shows it disabled |
 | M-7.6 | Address toggle in the gPodder and Audiobookshelf settings, with a warning when the target pushes remote addresses and Culvert is off | their settings sections | Remote choice appears only when Culvert is on |
 
@@ -143,6 +148,7 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 | C-8.1 | Privacy statement with the four points | `docs/privacy.md` |
 | C-8.2 | Operations: deploy, Cache Rule, vars, secrets, admin token | `docs/operations.md` |
 | C-8.3 | Development, admin API, status | `docs/` |
+| C-8.4 | Acceptable-use statement and how a complaint is handled | `docs/acceptable-use.md` |
 | M-8.1 | New page | `docs/culvert.md` |
 | M-8.2 | Updates | `security-and-storage.md`, `feeds-and-usage.md`, `environment-variables.md`, `installation.md`, `feature-index.md`, `limitations.md` |
 | M-8.3 | Release notes: default-on feed keys as its own line | `CHANGELOG.md` |
