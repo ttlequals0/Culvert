@@ -27,7 +27,7 @@ For each server, in its own Durable Object:
 - whether the address is banned or expired
 - counters for the current window
 
-In a D1 database, for the admin routes:
+In a D1 database, for the admin routes and to check that an address is registered:
 
 | Table | What it holds |
 |---|---|

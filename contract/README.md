@@ -10,6 +10,8 @@ Nothing is published here yet. The protocol is described in
 - `openapi.json` for the HTTP routes
 - `fixtures/`, replayed by MinusPod's fake relay and by Culvert's own tests
 
+MinusPod vendors `fixtures/` into its `tests/fixtures/culvert`, with the Culvert commit SHA (on main) recorded beside it, the same way it vendors AdSieve's fixtures. A contract change is re-vendored in step.
+
 ## Versioning
 
 The contract has its own semantic version, separate from the server version in

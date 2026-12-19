@@ -1,7 +1,7 @@
 # Culvert design
 
-Status: draft 3, 2026-12-18. Nothing is built yet.
-Checked against: MinusPod 2.104.27, AdSieve 0.7.1.
+Status: draft 4, 2026-12-19. Nothing is built yet.
+Checked against: MinusPod 2.104.31, AdSieve 0.7.1.
 Hostname: `culvert.minuspod.app`
 
 Items marked **OPEN** are undecided. Items marked **VERIFY** are facts not yet confirmed by test.
@@ -35,10 +35,10 @@ Podcast app --HTTPS--> Worker (router) --> Durable Object (one per instance)
                                            MinusPod feed routes
 ```
 
-- The Worker checks the URL shape, hashes the route token and hands off to the Durable Object named by that hash.
+- The Worker checks the URL shape, hashes the route token and reads that hash's row in D1. No row answers 404, a tombstone answers 410, and otherwise it hands off to the Durable Object named by the hash. Neither 404 nor 410 wakes a Durable Object.
 - The Durable Object holds the instance socket, multiplexes listener requests over it and enforces that instance's limits. It uses SQLite storage and the Hibernation WebSocket API.
 - The relay client is new code inside MinusPod. It keeps the socket up, turns each relayed request into a call to MinusPod's own feed routes and streams the answer back.
-- D1 is the registry for the admin API, and holds a second copy of each secret hash and tombstone.
+- D1 is the registry for the admin API and the Worker's lookup for listener requests, and holds a second copy of each secret hash and tombstone.
 
 The relay runs on Cloudflare Workers, on the free plan to start, and is written in Python like AdSieve.
 
@@ -96,7 +96,7 @@ All remote URLs stay under 255 characters. Pocket Casts has a known, unfixed pro
 
 - At registration, secret rotation and tombstoning, the Durable Object also writes the hash or tombstone to D1, one write per event.
 - A Durable Object that wakes with empty storage checks D1 before it accepts a first registration. If D1 has a record, the presented secret must match it.
-- A Durable Object that finds its D1 row missing writes it back, so a D1 restore heals itself.
+- D1 is on the listener path (section 2), so a missing row means 404 for that instance's listeners until the row is back. The Durable Object checks its D1 row on every connect and on a daily alarm, and writes it back if missing, so a D1 restore heals itself.
 - Either store can be lost without opening a takeover window. Only hashes are stored in both.
 
 ## 4. Wire protocol, version 1
@@ -154,8 +154,8 @@ Workers WebSockets give no backpressure signal, so the protocol carries its own.
 
 | Case | Listener sees |
 |---|---|
-| Token never registered | 404 |
-| Token tombstoned | 410 |
+| Token never registered (no D1 row) | 404, answered by the Worker |
+| Token tombstoned | 410, answered by the Worker |
 | Instance registered, socket down | 503, `Retry-After: 300`, `X-Culvert: offline` |
 | Instance banned or over a limit | 429, `Retry-After`, `X-Culvert: limited` |
 | No `res` within 30 s | 504, `X-Culvert: timeout` |
@@ -198,7 +198,7 @@ Route handling is split:
 | `GET /v1/health` | Liveness |
 | `/admin/v1/*` | Limits, bans, health, metrics. Admin token as a Worker secret. |
 
-The Worker rejects any path that is not one of the shapes MinusPod's feed routes serve, without waking a Durable Object.
+The Worker rejects any path that is not one of the shapes MinusPod's feed routes serve, without waking a Durable Object. A well-formed token with no D1 row is answered 404 and a tombstoned one 410, also without waking one. `/v1/connect` is not checked this way: an unseen token still reaches its Durable Object to register, guarded by the registration rate limit.
 
 ### 5.3 Admin API
 
@@ -213,7 +213,7 @@ Metrics lag by up to an hour. Limit enforcement is immediate, because it happens
 
 Durable Object, per instance: secret hash, tombstone, banned flag, counters for the current window.
 
-D1, three tables:
+D1, three tables. The Worker reads `instances` by token hash on every listener request:
 
 | Table | Columns |
 |---|---|
@@ -221,6 +221,7 @@ D1, three tables:
 | `instances` | token hash, secret hash, registration day, last-connected day, salted IP hash of the last connect, limit overrides, tombstone flag |
 | `bans` | token hash or IP hash, reason, date |
 
+- The Worker's one D1 read per listener request is a primary-key lookup, and it is the only database call on the listener path.
 - Each Durable Object flushes its usage on an hourly alarm if it had traffic, so no single request causes a D1 write.
 - A ban by token hash is also set as a flag in that instance's Durable Object.
 - D1 has point-in-time restore, 7 days on the free plan. A daily export to B2, as AdSieve does, is optional, because nothing in D1 is irreplaceable.
@@ -242,7 +243,7 @@ Free plan caps fail for the whole account at once, so per-instance caps exist fr
 - Durable Objects: 100,000 requests and 13,000 GB-s of duration per day, across the account. Duration is billed at a flat 128 MB, so the cap is about 28 hours of active relaying per day across all instances.
 - A connected, idle instance costs nothing while hibernated.
 - Incoming WebSocket frames bill at 20:1.
-- D1: 100,000 row writes per day.
+- D1: 100,000 row writes per day and 5 million rows read per day. Each listener request reads one row.
 - Workers do not limit response body size, so an episode of any size streams through. The 100 MB limit on the Free and Pro plans applies to request bodies only.
 - A WebSocket message may be up to 32 MiB. Frames here are 256 KiB.
 - Past a cap, further operations fail until the daily reset. There is no bill.
@@ -337,6 +338,7 @@ How the remote feed is produced:
 - `serve_rss` keeps one cached feed per show with the feed address baked in, and re-fetches from the publisher when the cached address differs from the current one. Treating Culvert as a second address would make local and remote requests invalidate each other's cache.
 - So the cache is written once, with local links and real slugs, and Culvert never touches it.
 - A request that arrives through Culvert has its links rewritten in the copy being sent: the local address becomes the Culvert address, and each slug becomes its hash. This is the same point where `_personalize_rss_for_subscriber` already swaps in a scoped subscriber's key.
+- A serve-time address rewrite already exists in MinusPod: `_on_served_address` re-points cached feed links to the address a request came in on (since 2.104.31). The Culvert rewrite extends it with the Culvert address and the slug hash.
 - The rewrite is deterministic, so conditional requests still get a 304.
 
 Measured cost of the rewrite on a synthetic feed with four keyed links per episode, on a small test machine:
@@ -393,7 +395,7 @@ Choosing Culvert shows a short disclosure first: the relay operator can see traf
 
 ### 6.7 macOS app
 
-MinusPod's macOS app (MinusPod pull request 1232) is a signed app with a menu bar launcher, for people who will not run Docker. Culvert is built after that pull request merges, because both change the setup screens, the feed address code and the feed key code.
+MinusPod's macOS app (MinusPod pull request 1232, released in 2.104.30) is a signed app with a menu bar launcher, for people who will not run Docker.
 
 What the app already provides:
 
@@ -421,23 +423,20 @@ The app supplies the local address as the Mac's `.local` name, or its IPv4 addre
 - The `.local` name survives an IP change, but it resolves by multicast. Apple devices resolve it. Some Android versions and apps do not, and some Wi-Fi networks block multicast between devices.
 - The IP address resolves everywhere, but it changes with DHCP and with every new network.
 
-Today a feed fetched by IP still carries links on the `.local` name, so a phone can load the feed and then fail on every episode. Two changes fix this without asking the user to choose an address.
+Before 2.104.31 a feed fetched by IP still carried links on the `.local` name, so a phone could load the feed and then fail on every episode. MinusPod 2.104.31 fixed this with two changes that need no address choice from the user.
 
 Mirroring:
 
-- A served feed uses the address the request came in on. A phone that fetched by IP gets links on the IP, and a device that fetched by name gets links on the name.
-- Only the Mac's own addresses are accepted: its `.local` name, its current IP addresses and localhost. The launcher already knows them. Any other host gets the default address, so MinusPod still never builds a link from an arbitrary request header.
-- It uses the serve-time link rewrite from section 6.3. The cache keeps one address and is never rewritten.
+- A served feed uses the address the request came in on. `served_base_url()` in `src/base_url.py` returns that address when it is the Mac's own IP, its `.local` name or localhost, and the canonical address otherwise. MinusPod never builds a link from an arbitrary request header.
+- `_on_served_address()` in `src/main_app/routes.py` re-points the cached feed links at serve time. Chapters and OPML use `served_base_url()` too. The cache is never rewritten.
 
-"Add to my phone":
+"Add to My Phone":
 
-- A menu item shows a QR code. It replaces "Copy Address for Other Devices", which makes the user pick an address and type it.
-- The code opens a page served by MinusPod, reached by IP, which resolves on any device on the network.
-- The page tests from the phone whether the Mac's name resolves there. Only the phone can know that.
-- If the name resolves, the subscribe links use it, so they survive an IP change. Otherwise they use the IP.
-- The page lists the user's feeds, each with a subscribe button.
+- A menu item shows a QR code and replaces "Copy Address for Other Devices", which made the user pick an address and type it.
+- The code opens a `/pair/<token>` page served by MinusPod and reached by IP, which resolves on any device on the network. Pairing API routes back it.
+- The page tests from the phone whether the Mac's name resolves there, and uses the name if it does, so links survive an IP change. Otherwise it uses the IP. It lists the feeds with subscribe buttons.
 
-A phone that subscribed by IP still breaks when the IP changes. The launcher notices the change and tells the user to scan again. The remote address does not change at all.
+A phone that subscribed by IP still breaks when the IP changes. MinusPod notifies the user when the Mac's IP changes and a phone was added by IP, and the user scans again. The remote address does not change at all.
 
 **VERIFY**: the bundled Python trusts the relay's certificate. The client builds its TLS context from `certifi` on every platform, and the Mac smoke test opens a TLS connection to prove it.
 
@@ -449,7 +448,7 @@ MinusPod gets a new `docs/culvert.md` and updates to `security-and-storage.md`, 
 
 | What is lost | What the user sees | What they do |
 |---|---|---|
-| D1 registry | Nothing | Nothing |
+| D1 registry | Listeners of an affected instance get 404 until its next connect or the daily check, at most a day | Nothing |
 | A Durable Object's storage | Nothing. The instance re-registers on its next connect. | Nothing |
 | The instance's values, database backup available | Feeds fail while the server is down, then resume on the same URLs | Restore the backup with the saved encryption key |
 | The instance's values, no backup | Every remote feed fails to refresh. Old URLs answer 503, then 410 after expiry. | Enable Culvert again, re-add feeds from the remote OPML |
@@ -461,8 +460,9 @@ The relay holds nothing a user needs back. The instance is the source of truth f
 
 ## 8. Testing
 
-- Relay tests cover auth, registration, rotation, tombstones, framing, flow control, limits, error mapping, and the D1 mirror and its self-heal. One test fails if a forbidden field is logged, and another if the Cache API is called.
+- Relay tests cover auth, registration, rotation, tombstones, framing, flow control, limits, error mapping, the D1 lookup (404 and 410 without waking a Durable Object), and the D1 mirror and its self-heal. One test fails if a forbidden field is logged, and another if the Cache API is called.
 - MinusPod tests run the relay client against an in-repo fake relay that replays the contract fixtures. They cover reconnect, multiplexing, the window, `cancel` leaving the queue alone, JIT 503 pass-through, range requests, HEAD and the slug hash round trip.
+- MinusPod vendors `contract/fixtures` into its `tests/fixtures/culvert`, with the Culvert commit SHA (on main) recorded beside it, the same way it vendors AdSieve's fixtures. A contract change is re-vendored in step.
 - End to end, MinusPod runs against a local relay, then against the deployed one.
 - The load test uses one large episode, many small feed polls, 8 parallel streams and a slow listener.
 - The app matrix is Pocket Casts first, then Overcast, Castro, Apple Podcasts and AntennaPod.
@@ -470,6 +470,8 @@ The relay holds nothing a user needs back. The instance is the source of truth f
 ## 9. Build order
 
 The phases and tasks are in [build-plan.md](build-plan.md).
+
+Culvert work merges in stages, one pull request per phase, so the deployed Worker always equals main. A `deploy` job on main does every deploy.
 
 The load test on the free plan comes early, right after the relay skeleton, because a sustained stream is a different load from AdSieve's short requests. It measures CPU per frame and wake latency, and it passes on three checks:
 
@@ -492,6 +494,7 @@ The load test on the free plan comes early, right after the relay skeleton, beca
 - Gzipped RSS passes through without the Worker re-encoding it.
 - CPU per frame for a Python Durable Object relaying 256 KiB frames on the free plan.
 - Wake latency from hibernation with standard-library imports only.
+- Latency the D1 lookup adds to a listener request.
 - Hibernation holds across idle periods at the chosen keepalive interval.
 - On macOS, the bundled Python trusts the relay's certificate, and the socket stays up while the app sits in the background for hours.
 - In-flight streams when the Worker is redeployed.
@@ -513,6 +516,7 @@ The load test on the free plan comes early, right after the relay skeleton, beca
 | Culvert replacing the instance's feed address | Every existing subscription would break when it was switched on or off. |
 | Requiring feed keys on the Culvert path only | Two rules to explain. The global setting, on by default for new installs, gives one rule. |
 | A second cached feed per show for Culvert | Doubles feed storage and must be kept in sync. Kept as the fallback for the serve-time rewrite. |
+| Waking a Durable Object for every well-formed token | A scanner could use up the account-wide 100,000 daily Durable Object requests and stop the relay for every instance. The Worker checks D1 first. |
 | Keeping a feed copy on the relay for offline instances | Breaks the rule that the relay stores nothing. |
 | TypeScript for the relay | Lighter per event, but Python keeps the relay maintainable alongside AdSieve. |
 | A lenient contract version check | Harder to predict than the strict rule AdSieve already uses. |

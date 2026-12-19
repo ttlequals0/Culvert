@@ -4,7 +4,7 @@ The order of work for both repositories: Culvert (the relay) and MinusPod (the a
 
 Task IDs: `C-` is work in the Culvert repo, `M-` is work in the MinusPod repo.
 
-The work goes into two pull requests: one in Culvert for the server and one in MinusPod for the client. Each stays open as a draft while its phases are built, and the phases below are the checklist inside it. The contract from phase 0 lives in the Culvert pull request, and the MinusPod one pins to it. The MinusPod pull request merges at phase 9.
+Culvert work merges in stages, one pull request per phase (0, 1, 2, 4, 6, 8), so the deployed Worker always equals main. A `deploy` job on main (C-1.9) does every deploy, and nothing is deployed from a branch. The contract from phase 0 lives in Culvert, and MinusPod vendors `contract/fixtures` pinned to a Culvert commit on main. The MinusPod side is one draft pull request on a feature branch, and it merges at phase 9.
 
 ## Order and dependencies
 
@@ -27,9 +27,9 @@ Both sides build against the same fixtures.
 |---|---|---|---|
 | C-0.1 | Frame specification: types, fields, error codes, limits | `contract/protocol.md` | Every frame in design section 4.2 has a field table and an example |
 | C-0.2 | HTTP contract for `/v1/connect`, `/r/...`, `/v1/contract`, `/v1/health` | `contract/openapi.json` | Statuses and `X-Culvert` headers from design section 4.6 are all present |
-| C-0.3 | Fixtures: recorded exchanges for connect, one GET, HEAD, range, 304, origin 503, cancel, rotate, each failure | `contract/fixtures/` | Each fixture is a JSON transcript plus any binary frames |
+| C-0.3 | Fixtures: exchanges written by hand from the frame specification for connect, one GET, HEAD, range, 304, origin 503, cancel, rotate, each failure | `contract/fixtures/` | Each fixture is a JSON transcript plus any binary frames |
 | C-0.4 | Contract version `0.1.0` and its rule | `contract/README.md` | Version is stated once and tested |
-| M-0.1 | Fake relay that replays the fixtures | `tests/helper_fake_culvert.py` | A test connects to it and completes the connect fixture |
+| M-0.1 | Vendor `contract/fixtures` into `tests/fixtures/culvert` with the Culvert commit SHA (on main) recorded beside it, as AdSieve's are; fake relay that replays them | `tests/fixtures/culvert`, `tests/helper_fake_culvert.py` | A test connects to the fake and completes the connect fixture; a contract change is re-vendored in step |
 | M-0.2 | Pinned contract version and strict check | `src/culvert_contract.py` | Same major and equal-or-newer minor passes; anything else pauses with a reason |
 
 ## Phase 1: relay skeleton
@@ -38,13 +38,15 @@ One episode from a test instance to a podcast app.
 
 | ID | Task | Where | Done when |
 |---|---|---|---|
-| C-1.1 | Worker config: Durable Object binding and migration, custom domain, privacy settings copied from AdSieve | `wrangler.toml` | Invocation logs and traces are off |
+| C-1.1 | Worker config: Durable Object binding and migration, D1 binding, custom domain, privacy settings copied from AdSieve | `wrangler.toml` | Invocation logs and traces are off |
 | C-1.2 | Entry point and router: path shape check, token hash, hand-off | `backend/entry.py`, `backend/app/api/` | A malformed path answers 404 without waking a Durable Object |
 | C-1.3 | Durable Object: accept socket with the hibernation API, first-wins registration, secret check, one socket per instance | `backend/app/core/relay_object.py` | Wrong secret answers 401; a second connect closes the first |
 | C-1.4 | One GET stream: `req`, `res`, binary frames, `end`, status and header pass-through | same | A 100 MB file arrives identical, byte for byte |
 | C-1.5 | `/v1/health` and `/v1/contract` | `backend/app/api/` | Both answer with the version from `version.py` |
-| C-1.6 | Deploy to `culvert.minuspod.app`; add the Cache Rule that bypasses cache; turn on "Always Use HTTPS" | Cloudflare | Hostname serves `/v1/health`, and a plain `http://` request is redirected |
+| C-1.6 | Deploy to `culvert.minuspod.app` through the C-1.9 job; add the Cache Rule that bypasses cache, set the custom domain and turn on "Always Use HTTPS" with a script | `scripts/zone_setup.py` | Hostname serves `/v1/health`, and a plain `http://` request is redirected |
 | C-1.7 | Smoke test against a local Worker, in CI | `scripts/smoke_worker.py` | CI runs it on every pull request |
+| C-1.8 | D1 `instances` table: migration, the write at registration, and the Worker lookup of the token hash on each listener request | `migrations/`, `backend/entry.py`, `backend/app/core/relay_object.py` | An unknown token answers 404 and a tombstoned one 410, without waking a Durable Object |
+| C-1.9 | `deploy` job on a push to main, after the checks and the Worker smoke test: deploy, check the deployed version, roll back on failure, as in AdSieve. Cloudflare token and account ID are repository secrets. | `.github/workflows/main.yml` | A merge to main deploys; a failed version check rolls back; nothing deploys from a branch |
 
 Rules that apply from this phase on: audio bytes are never turned into Python objects, and the listener path imports only the standard library.
 
@@ -53,14 +55,14 @@ Rules that apply from this phase on: audio bytes are never turned into Python ob
 | ID | Task | Where | Done when |
 |---|---|---|---|
 | C-2.1 | Stand-in instance: a script that connects and serves a file | `scripts/load_instance.py` | Serves fixtures and a large file through the deployed relay |
-| C-2.2 | Measure CPU per frame, wake delay after idle, one large episode, eight streams, a slow listener | deployed relay | Numbers recorded |
+| C-2.2 | Measure CPU per frame, wake delay after idle, D1 lookup latency, one large episode, eight streams, a slow listener | deployed relay | Numbers recorded |
 | C-2.3 | Write up results and one day of realistic use against the free caps | `docs/status.md` | Pass criteria from design section 9 are each marked met or not |
 
 If a criterion is not met, stop and choose a fallback before phase 4.
 
 ## Phase 3: app client
 
-This phase is on the MinusPod feature branch. It starts after the macOS app pull request (1232) has merged, because both change the setup screens, the feed address code and the feed key code.
+This phase is on the MinusPod feature branch.
 
 | ID | Task | Where | Done when |
 |---|---|---|---|
@@ -95,21 +97,20 @@ This phase is on the MinusPod feature branch. It starts after the macOS app pull
 
 | ID | Task | Where | Done when |
 |---|---|---|---|
-| M-5.1 | Serve-time rewrite of feed links for requests that arrive through Culvert | `src/main_app/routes.py`, next to `_personalize_rss_for_subscriber` | Local responses match today's byte for byte; the cache is never rewritten |
+| M-5.1 | Serve-time rewrite of feed links for requests that arrive through Culvert | `src/main_app/routes.py`, extending `_on_served_address` and next to `_personalize_rss_for_subscriber` | Local responses match today's byte for byte; the cache is never rewritten |
 | M-5.2 | Same rewrite for any other served document that carries absolute links | chapters, OPML | Verified per route |
 | M-5.3 | Authenticated feeds: turned on at enable, cannot be turned off while Culvert is on, default on for new installs, unchanged on upgrade | `src/api/settings/core.py`, `src/database/settings.py` | Each of the four rules has a test |
 | M-5.4 | API: both addresses on feed objects; Culvert settings, status, reset | `src/api/`, `openapi.yaml` | OpenAPI check passes |
 | M-5.5 | OPML export: an option to write Culvert addresses or local ones | the OPML export behind the UI | The option exists only when Culvert is on |
 | M-5.6 | gPodder sync and Audiobookshelf sync: a setting on each for which address to push, default local | `src/gpodder_sync.py`, `src/audiobookshelf_sync.py`, their settings routes | Changing it re-pushes on the next run; turning Culvert off leaves a remote target's addresses in place |
-| M-5.7 | Mac local address: a served feed uses the address the request came in on, limited to the Mac's own name, IP addresses and localhost. Uses the rewrite from M-5.1. | `src/base_url.py`, `src/main_app/routes.py`, the launcher's address list | A feed fetched by IP has links on the IP; an unknown host gets the default address |
 
 ## Phase 6: relay operations
 
 | ID | Task | Where | Done when |
 |---|---|---|---|
-| C-6.1 | D1 schema: `usage`, `instances`, `bans` | `migrations/` | Migration applies cleanly |
+| C-6.1 | D1 schema: `usage` and `bans` tables, and the remaining `instances` columns (C-1.8 created the table) | `migrations/` | Migration applies cleanly |
 | C-6.2 | Hourly usage flush, only when there was traffic | relay object alarm | No write per request |
-| C-6.3 | Mirror secret hash and tombstone to D1; check D1 on empty storage; rewrite a missing row | relay object | Losing either store does not open a takeover |
+| C-6.3 | Mirror secret hash and tombstone to D1; check D1 on empty storage; check the D1 row and rewrite it if missing on every connect and on a daily alarm | relay object | Losing either store does not open a takeover; a deleted row is back within a day |
 | C-6.4 | Idle expiry and tombstone; three retention vars | relay object alarm | Expired token answers 410 and cannot be registered |
 | C-6.5 | Per-instance daily limits, registration rate limit, kill switch | `backend/app/services/limits.py` | Thresholds come from Worker vars |
 | C-6.6 | Admin API on FastAPI, imported only for admin requests | `backend/app/api/admin/` | A test proves the listener path never imports FastAPI |
@@ -141,8 +142,6 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 | M-7.10 | Culvert state on the menu bar status line | `AppDelegate.swift`, the health endpoint | Shows connected, reconnecting or offline |
 | M-7.11 | Smoke test: import `websockets` and open a TLS connection from the bundle | `packaging/macos/smoke_test.sh` | Fails if the certificate is not trusted |
 | M-7.12 | Test with "Allow Other Devices on My Network" off | manual, then documented | A remote feed plays with the server bound to `127.0.0.1` |
-| M-7.13 | "Add to my phone": a menu item that shows a QR code, and the page it opens. The page tests from the phone whether the Mac's name resolves, then lists the feeds with subscribe buttons on the address that works. | `AppDelegate.swift`, a new served page | A phone that cannot resolve the name gets IP links; one that can gets name links |
-| M-7.14 | Notice when the Mac's IP address changes and tell the user to scan again | `AppDelegate.swift`, `LocalNetwork.swift` | The notice appears only when a device could be affected |
 | M-7.15 | Culvert shown as the suggested choice in the Mac "Feed access" step | `frontend/src/components/SetupAccess.tsx` | Local network only stays one click away |
 
 ## Phase 8: docs
@@ -150,7 +149,7 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 | ID | Task | Where |
 |---|---|---|
 | C-8.1 | Privacy statement with the four points, every claim checked against the code before beta | `docs/privacy.md` |
-| C-8.2 | Operations: deploy, Cache Rule, vars, secrets, admin token | `docs/operations.md` |
+| C-8.2 | Operations: the deploy job, `scripts/zone_setup.py` (custom domain, Cache Rule, "Always Use HTTPS"), vars, secrets, admin token | `docs/operations.md` |
 | C-8.3 | Development, admin API, status | `docs/` |
 | C-8.4 | Acceptable-use statement and how a complaint is handled | `docs/acceptable-use.md` |
 | M-8.1 | New page | `docs/culvert.md` |
@@ -165,6 +164,14 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 | B-9.2 | App matrix, Pocket Casts first, then Overcast, Castro, Apple Podcasts, AntennaPod | Each subscribes, refreshes and plays |
 | B-9.3 | Set default thresholds from the load test | Design item 5b is closed |
 | B-9.4 | Merge the MinusPod feature branch | Released, marked Beta |
+
+## Already shipped
+
+| ID | Task | Shipped in MinusPod 2.104.31 |
+|---|---|---|
+| M-5.7 | Mac local address: a served feed uses the address the request came in on, limited to the Mac's own name, IP addresses and localhost | `served_base_url()` in `src/base_url.py`, `_on_served_address()` in `src/main_app/routes.py` |
+| M-7.13 | "Add to My Phone": a menu item with a QR code, the `/pair/<token>` page that tests whether the Mac's name resolves and lists the feeds, and the pairing API routes | menu item, `/pair/<token>`, pairing routes |
+| M-7.14 | Notice when the Mac's IP address changes and a phone was added by IP | launcher notification |
 
 ## Open
 
