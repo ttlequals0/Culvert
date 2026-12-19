@@ -104,6 +104,7 @@ class Connection:
 
     refused: failures.Answer | None = None
     epoch: int = 0
+    previous_epoch: int = 0  # the socket this one replaced: its streams end in `actions`
     ready: str = ""
     actions: list[Action] = field(default_factory=list)
 
@@ -133,11 +134,16 @@ class RelayCore:
         """After a wake from hibernation, never hand out an id the socket already used."""
         self._streams.next_id = max(self._streams.next_id, next_id)
 
-    def is_current(self, epoch: int) -> bool:
-        """True when `epoch` is the newest accepted connect. Frames from older sockets are ignored."""
+    @property
+    def epoch(self) -> int:
+        """The newest accepted connect. Loaded from storage after a wake."""
         if self._epoch is None:
             self._epoch = int(self._store.get(KEY_EPOCH) or 0)
-        return epoch == self._epoch
+        return self._epoch
+
+    def is_current(self, epoch: int) -> bool:
+        """True when `epoch` is the newest accepted connect. Frames from older sockets are ignored."""
+        return epoch == self.epoch
 
     async def connect(self, headers: Mapping[str, str], today: str) -> Connection:
         """Authenticate a connect, registering the token on its first one."""
@@ -150,13 +156,16 @@ class RelayCore:
             refusal = await self._authenticate(token_hash, secret_hash, today)
             if refusal is not None:
                 return Connection(refused=refusal)
-            self._epoch = int(self._store.get(KEY_EPOCH) or 0) + 1
+            previous = self.epoch
+            self._epoch = previous + 1
             self._store.put(KEY_EPOCH, str(self._epoch))
             actions = self._end_all()
             self._streams.reset()
             actions.append(ClosePrevious(CloseCode.REPLACED, "replaced"))
             ready = frames.ready(self.settings.limits, self.settings.retention.idle_expiry_days)
-            return Connection(epoch=self._epoch, ready=ready, actions=actions)
+            return Connection(
+                epoch=self._epoch, previous_epoch=previous, ready=ready, actions=actions
+            )
 
     async def _authenticate(
         self, token_hash: str, secret_hash: str, today: str
@@ -195,13 +204,17 @@ class RelayCore:
         """Give a listener request a stream id and its `req` frame, or the offline answer."""
         if not socket_open:
             return failures.OFFLINE
+        if len(self._streams) >= self.settings.limits.max_streams:
+            return failures.LIMITED
         stream = self._streams.open(method)
         headers = frames.forwarded_headers(get_header, FORWARDED_HEADERS)
         text = frames.req(stream.id, method, path, query, headers, client_ip)
         return Opened(stream.id, [SendText(text)])
 
-    def on_text(self, text: str) -> list[Action]:
-        """Handle a text frame from the app."""
+    def on_text(self, text: str, epoch: int | None = None) -> list[Action]:
+        """Handle a text frame from the app. A frame from a socket that is not current is dropped."""
+        if epoch is not None and not self.is_current(epoch):
+            return []
         try:
             frame = frames.decode_text(text)
         except frames.FrameError:
@@ -218,8 +231,10 @@ class RelayCore:
             case _:
                 return []
 
-    def on_binary(self, stream_id: int, size: int) -> list[Action]:
+    def on_binary(self, stream_id: int, size: int, epoch: int | None = None) -> list[Action]:
         """Handle a binary frame of `size` total bytes. The payload itself is never seen."""
+        if epoch is not None and not self.is_current(epoch):
+            return []
         try:
             frames.check_binary(stream_id, size, self.settings.limits.chunk_bytes)
         except frames.FrameError:
@@ -234,9 +249,9 @@ class RelayCore:
         stream.received += payload
         return [Write(stream_id, payload)]
 
-    def on_drained(self, stream_id: int, nbytes: int) -> list[Action]:
+    def on_drained(self, epoch: int, stream_id: int, nbytes: int) -> list[Action]:
         """Bytes reached the listener. Returns an `ack` once enough have drained."""
-        stream = self._streams.get(stream_id)
+        stream = self._streams.get(stream_id) if self.is_current(epoch) else None
         if stream is None:
             return []
         stream.drained += nbytes
@@ -246,16 +261,16 @@ class RelayCore:
         stream.acked += report
         return [SendText(frames.ack(stream_id, report))]
 
-    def on_listener_gone(self, stream_id: int) -> list[Action]:
+    def on_listener_gone(self, epoch: int, stream_id: int) -> list[Action]:
         """The listener disconnected: tell the app to stop that one stream."""
-        if stream_id not in self._streams:
+        if not self.is_current(epoch) or stream_id not in self._streams:
             return []
         self._streams.close(stream_id, cancelled=True)
         return [SendText(frames.cancel(stream_id))]
 
-    def on_head_timeout(self, stream_id: int) -> list[Action]:
+    def on_head_timeout(self, epoch: int, stream_id: int) -> list[Action]:
         """No `res` arrived in time: tell the app and answer the listener 504."""
-        stream = self._streams.get(stream_id)
+        stream = self._streams.get(stream_id) if self.is_current(epoch) else None
         if stream is None or stream.state is not StreamState.OPEN:
             return []
         self._streams.close(stream_id, cancelled=True)
@@ -264,9 +279,9 @@ class RelayCore:
             Fail(stream_id, failures.TIMEOUT),
         ]
 
-    def on_internal_error(self, stream_id: int) -> list[Action]:
+    def on_internal_error(self, epoch: int, stream_id: int) -> list[Action]:
         """The relay failed on one stream: tell the app and end that response only."""
-        stream = self._streams.get(stream_id)
+        stream = self._streams.get(stream_id) if self.is_current(epoch) else None
         return [] if stream is None else self._order_error(stream)
 
     def on_socket_closed(self, epoch: int) -> list[Action]:
@@ -323,7 +338,15 @@ class RelayCore:
         return Abort(stream.id, stream.status, stream.received, error)
 
     def _end_all(self) -> list[Action]:
-        return [self._finish_failed(stream, "socket_closed") for stream in self._streams.all()]
+        """The socket is gone: a listener still without a head sees the instance offline."""
+        return [
+            (
+                Fail(stream.id, failures.OFFLINE)
+                if stream.state is StreamState.OPEN
+                else self._finish_failed(stream, "socket_closed")
+            )
+            for stream in self._streams.all()
+        ]
 
     def _unknown(self, stream_id: int) -> list[Action]:
         if self._streams.was_cancelled(stream_id):

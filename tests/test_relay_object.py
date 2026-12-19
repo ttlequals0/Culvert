@@ -183,7 +183,8 @@ def test_a_new_connect_closes_the_previous_socket_and_ends_streams() -> None:
         second = await core.connect(connect_headers(), "d")
         assert second.epoch == first.epoch + 1
         assert ClosePrevious(CloseCode.REPLACED, "replaced") in second.actions
-        assert Fail(opened.id, failures.ORIGIN_ERROR) in second.actions
+        assert Fail(opened.id, failures.OFFLINE) in second.actions
+        assert second.previous_epoch == first.epoch
         assert core.is_current(second.epoch) and not core.is_current(first.epoch)
         assert core.next_id == 1
 
@@ -259,10 +260,10 @@ def test_acks_follow_drained_bytes_at_the_interval() -> None:
     core = Rig(settings).core()
     sid = open_get(core).id
     res(core, sid)
-    assert core.on_drained(sid, 4) == []
-    acks = core.on_drained(sid, 7)
+    assert core.on_drained(core.epoch, sid, 4) == []
+    acks = core.on_drained(core.epoch, sid, 7)
     assert texts(acks) == [{"type": "ack", "id": sid, "bytes": 11}]
-    assert core.on_drained(sid, 3) == []
+    assert core.on_drained(core.epoch, sid, 3) == []
     stream = core._streams.get(sid)
     assert stream is not None and stream.acked == 11 and stream.unreported == 3
 
@@ -271,28 +272,31 @@ def test_default_ack_interval_is_one_mib() -> None:
     core = Rig().core()
     sid = open_get(core).id
     res(core, sid)
-    assert core.on_drained(sid, 1024 * 1024 - 1) == []
-    assert texts(core.on_drained(sid, 1)) == [{"type": "ack", "id": sid, "bytes": 1024 * 1024}]
+    assert core.on_drained(core.epoch, sid, 1024 * 1024 - 1) == []
+    assert texts(core.on_drained(core.epoch, sid, 1)) == [
+        {"type": "ack", "id": sid, "bytes": 1024 * 1024}
+    ]
 
 
 def test_drained_for_an_unknown_stream_is_ignored() -> None:
-    assert Rig().core().on_drained(99, 5) == []
+    core = Rig().core()
+    assert core.on_drained(core.epoch, 99, 5) == []
 
 
 def test_listener_gone_cancels_and_drops_late_frames_silently() -> None:
     core = Rig().core()
     sid = open_get(core).id
     res(core, sid)
-    assert texts(core.on_listener_gone(sid)) == [{"type": "cancel", "id": sid}]
+    assert texts(core.on_listener_gone(core.epoch, sid)) == [{"type": "cancel", "id": sid}]
     assert core.on_binary(sid, 8) == []
     assert core.on_text(json.dumps({"type": "end", "id": sid})) == []
-    assert core.on_listener_gone(sid) == []
+    assert core.on_listener_gone(core.epoch, sid) == []
 
 
 def test_head_timeout_sends_err_and_answers_504() -> None:
     core = Rig().core()
     sid = open_get(core).id
-    actions = core.on_head_timeout(sid)
+    actions = core.on_head_timeout(core.epoch, sid)
     assert texts(actions) == [{"type": "err", "code": "timeout", "id": sid}]
     assert Fail(sid, failures.TIMEOUT) in actions
     assert res(core, sid) == []  # a late res is dropped without an err
@@ -302,7 +306,7 @@ def test_head_timeout_after_the_head_does_nothing() -> None:
     core = Rig().core()
     sid = open_get(core).id
     res(core, sid)
-    assert core.on_head_timeout(sid) == []
+    assert core.on_head_timeout(core.epoch, sid) == []
 
 
 def test_unknown_ids_get_err_unknown_id() -> None:
@@ -382,7 +386,7 @@ def test_socket_closed_ends_every_stream_of_the_current_epoch_only() -> None:
         assert core.on_socket_closed(old.epoch) == []  # the replaced socket closing is ignored
         assert open_get(core).id == 1
         actions = core.on_socket_closed(new.epoch)
-        assert Fail(1, failures.ORIGIN_ERROR) in actions
+        assert Fail(1, failures.OFFLINE) in actions
         assert waiting != running and len(core._streams) == 0
 
     run(rig, work)
@@ -392,10 +396,10 @@ def test_internal_error_ends_one_stream() -> None:
     core = Rig().core()
     a, b = open_get(core).id, open_get(core).id
     res(core, a)
-    actions = core.on_internal_error(a)
+    actions = core.on_internal_error(core.epoch, a)
     assert texts(actions) == [{"type": "err", "code": "internal", "id": a}]
     assert b in core._streams and a not in core._streams
-    assert core.on_internal_error(a) == []
+    assert core.on_internal_error(core.epoch, a) == []
 
 
 def test_two_streams_are_independent() -> None:
@@ -430,3 +434,138 @@ def test_head_requests_and_bodiless_statuses_carry_no_body() -> None:
     assert res(core, sid, 304) == [Head(sid, 304, {}, False)]
     sid = open_get(core).id
     assert res(core, sid, 302) == [Head(sid, 302, {}, True)]
+
+
+def test_stream_cap_answers_429_until_a_slot_frees() -> None:
+    settings = Settings(limits=replace(DEFAULT_LIMITS, max_streams=8))
+    core = Rig(settings).core()
+    ids = [open_get(core).id for _ in range(8)]
+    ninth = core.open_stream("GET", "/x", "", {}.get, "", True)
+    assert ninth == failures.LIMITED
+    assert ninth.status == 429 and ninth.headers == {"x-culvert": "limited", "retry-after": "5"}
+    assert core.next_id == 9  # no id was allocated and no req frame built
+    res(core, ids[0])
+    core.on_text(json.dumps({"type": "end", "id": ids[0]}))
+    assert open_get(core).id == 9
+
+
+def exit_paths(core: RelayCore) -> list[Callable[[int], object]]:
+    def end(sid: int) -> object:
+        res(core, sid)
+        return core.on_text(json.dumps({"type": "end", "id": sid}))
+
+    def app_err(sid: int) -> object:
+        return core.on_text(json.dumps({"type": "err", "code": "origin_error", "id": sid}))
+
+    def bad_res(sid: int) -> object:
+        return res(core, sid, 101)
+
+    def out_of_order(sid: int) -> object:
+        return core.on_binary(sid, 8)
+
+    return [
+        end,
+        app_err,
+        bad_res,
+        out_of_order,
+        lambda sid: core.on_listener_gone(core.epoch, sid),
+        lambda sid: core.on_head_timeout(core.epoch, sid),
+        lambda sid: core.on_internal_error(core.epoch, sid) or res(core, sid, 101),
+    ]
+
+
+def test_every_exit_frees_its_slot() -> None:
+    settings = Settings(limits=replace(DEFAULT_LIMITS, max_streams=1))
+    core = Rig(settings).core()
+    for leave in exit_paths(core):
+        sid = open_get(core).id
+        assert core.open_stream("GET", "/x", "", {}.get, "", True) == failures.LIMITED
+        leave(sid)
+        assert len(core._streams) == 0, leave
+
+
+def test_listener_gone_after_the_head_frees_the_slot() -> None:
+    settings = Settings(limits=replace(DEFAULT_LIMITS, max_streams=1))
+    core = Rig(settings).core()
+    sid = open_get(core).id
+    res(core, sid)
+    core.on_binary(sid, 8)
+    core.on_listener_gone(core.epoch, sid)
+    assert isinstance(core.open_stream("GET", "/x", "", {}.get, "", True), Opened)
+
+
+def test_socket_close_frees_every_slot() -> None:
+    rig = Rig(Settings(limits=replace(DEFAULT_LIMITS, max_streams=2)))
+
+    async def work() -> None:
+        core = rig.core()
+        sock = await core.connect(connect_headers(), "d")
+        open_get(core)
+        open_get(core)
+        assert core.open_stream("GET", "/x", "", {}.get, "", True) == failures.LIMITED
+        core.on_socket_closed(sock.epoch)
+        assert isinstance(core.open_stream("GET", "/x", "", {}.get, "", True), Opened)
+
+    run(rig, work)
+
+
+def test_late_listener_gone_for_a_reused_id_leaves_the_new_stream() -> None:
+    rig = Rig()
+
+    async def work() -> None:
+        core = rig.core()
+        old = await core.connect(connect_headers(), "d")
+        assert open_get(core).id == 1
+        new = await core.connect(connect_headers(), "d")
+        assert open_get(core).id == 1
+        assert core.on_listener_gone(old.epoch, 1) == []
+        assert core.on_head_timeout(old.epoch, 1) == []
+        assert core.on_drained(old.epoch, 1, 10**7) == []
+        assert core.on_internal_error(old.epoch, 1) == []
+        stream = core._streams.get(1)
+        assert stream is not None and stream.state.value == "open" and stream.drained == 0
+        assert texts(core.on_listener_gone(new.epoch, 1)) == [{"type": "cancel", "id": 1}]
+
+    run(rig, work)
+
+
+def test_res_and_binary_from_an_old_epoch_are_ignored() -> None:
+    rig = Rig()
+
+    async def work() -> None:
+        core = rig.core()
+        old = await core.connect(connect_headers(), "d")
+        open_get(core)
+        await core.connect(connect_headers(), "d")
+        assert open_get(core).id == 1
+        frame = json.dumps({"type": "res", "id": 1, "status": 200, "headers": {}})
+        assert core.on_text(frame, old.epoch) == []
+        assert core.on_binary(1, 8, old.epoch) == []
+        stream = core._streams.get(1)
+        assert stream is not None and stream.state.value == "open" and stream.received == 0
+        assert isinstance(core.on_text(frame, core.epoch)[0], Head)
+
+    run(rig, work)
+
+
+def test_replaced_socket_fails_its_pending_streams_once() -> None:
+    rig = Rig()
+
+    async def work() -> None:
+        core = rig.core()
+        first = await core.connect(connect_headers(), "d")
+        waiting, running = open_get(core).id, open_get(core).id
+        res(core, running)
+        core.on_binary(running, 7)
+        second = await core.connect(connect_headers(), "d")
+        assert second.previous_epoch == first.epoch
+        assert [a for a in second.actions if not isinstance(a, ClosePrevious)] == [
+            Fail(waiting, failures.OFFLINE),
+            Abort(running, 200, 3, "socket_closed"),
+        ]
+        assert core.on_socket_closed(first.epoch) == []
+        assert open_get(core).id == 1
+        assert core.on_socket_closed(first.epoch) == []
+        assert len(core._streams) == 1  # the new epoch's stream is untouched
+
+    run(rig, work)

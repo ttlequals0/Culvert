@@ -103,11 +103,13 @@ async def replay(name: str) -> None:
             frame = step["frame"]
             core = harness.cores[token_hash]
             if frame["type"] == "ack":
-                harness.apply(token_hash, core.on_drained(frame["id"], frame["bytes"]), None)
+                harness.apply(
+                    token_hash, core.on_drained(core.epoch, frame["id"], frame["bytes"]), None
+                )
             elif frame["type"] == "err" and frame["code"] == "timeout":
-                harness.apply(token_hash, core.on_head_timeout(frame["id"]), None)
+                harness.apply(token_hash, core.on_head_timeout(core.epoch, frame["id"]), None)
             elif frame["type"] == "err" and frame["code"] == "internal":
-                harness.apply(token_hash, core.on_internal_error(frame["id"]), None)
+                harness.apply(token_hash, core.on_internal_error(core.epoch, frame["id"]), None)
             elif frame["type"] == "err" and frame["code"] == "bad_frame":
                 origin = harness.open_socks(token_hash)[-1]
                 harness.apply(token_hash, core.on_text("not json"), origin)
@@ -118,9 +120,8 @@ async def replay(name: str) -> None:
             core = harness.cores[token_hash]
             harness.apply(token_hash, core.on_binary(step["id"], 4 + len(payload)), None, payload)
         elif kind == "listener_disconnect":
-            harness.apply(
-                token_hash, harness.cores[token_hash].on_listener_gone(step["stream"]), None
-            )
+            core = harness.cores[token_hash]
+            harness.apply(token_hash, core.on_listener_gone(core.epoch, step["stream"]), None)
         elif kind == "close" and actor == "relay":
             _, got_conn, code = expect_event(harness, "close")
             assert (got_conn, code) == (conn, step["code"]), where

@@ -42,6 +42,11 @@ UNKNOWN_TOKEN = "e7e7e7e7" * 8
 CLIENT_IP = "203.0.113.7"
 KEY = "key=feedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0de"
 MIB = 1024 * 1024
+SECURITY = {
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'none'; sandbox",
+}
+MAX_STREAMS = 8
 FORWARDED = {
     "range",
     "if-range",
@@ -143,6 +148,23 @@ def http_get(
         conn.close()
 
 
+def partial_get(port: int, path: str) -> tuple[int, int, bool]:
+    """GET and read to the end. Returns the status, the bytes received and whether the body broke off."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+    received = 0
+    try:
+        conn.request("GET", path)
+        response = conn.getresponse()
+        try:
+            while chunk := response.read(64 * 1024):
+                received += len(chunk)
+        except http.client.HTTPException, OSError:
+            return response.status, received, True
+        return response.status, received, received < int(response.getheader("content-length", 0))
+    finally:
+        conn.close()
+
+
 def pattern(size: int) -> bytes:
     return hashlib.shake_256(b"culvert smoke").digest(size)
 
@@ -159,6 +181,7 @@ class StandIn:
     cancelled: set[int] = field(default_factory=set)
     unacked: dict[int, int] = field(default_factory=dict)
     acks: asyncio.Condition = field(default_factory=asyncio.Condition)
+    release: asyncio.Event = field(default_factory=asyncio.Event)
 
     async def ready(self) -> dict[str, Any]:
         frame: dict[str, Any] = json.loads(await asyncio.wait_for(self.ws.recv(), 30))
@@ -265,6 +288,16 @@ class StandIn:
             await self.send_body(sid, b"busy")
         elif path == "/broken":
             await self.ws.send(json.dumps({"type": "err", "code": "origin_error", "id": sid}))
+        elif path == "/hold":
+            await self.send_res(sid, 200, {"content-type": "text/plain", "content-length": "4"})
+            await self.release.wait()
+            await self.send_body(sid, b"held")
+        elif path == "/slow":
+            await self.send_res(
+                sid, 200, {"content-type": "audio/mpeg", "content-length": str(len(audio))}
+            )
+            await self.send_body(sid, audio[: self.chunk])
+            await asyncio.Event().wait()  # the rest never comes
         elif path == "/stream":
             await self.send_res(sid, 200, {"content-type": "audio/mpeg"})
             await self.send_body(sid, audio, pause=0.05)
@@ -320,6 +353,11 @@ async def eventually(
     raise Failed(f"{label}: not true within {seconds:.0f} s")
 
 
+def expect_secured(label: str, headers: dict[str, str]) -> None:
+    got = {k: headers.get(k) for k in SECURITY}
+    expect(f"{label} security headers", got, SECURITY)
+
+
 def listener(rest: str) -> str:
     return f"/r/{TOKEN}{rest}?{KEY}"
 
@@ -336,8 +374,9 @@ async def check_worker_answers(port: int, version: str, contract: str) -> None:
     for path in ("/", "/nothing", "/r/zzz/x", f"/r/{TOKEN[:-1]}/x", f"/r/{TOKEN}", f"/r/{TOKEN}/"):
         status, headers, _ = await request(port, "GET", path)
         expect(f"GET {path[:20]}", (status, "x-culvert" in headers), (404, False))
-    status, _, _ = await request(port, "GET", listener("/feed"))
+    status, headers, _ = await request(port, "GET", listener("/feed"))
     expect("unknown token", status, 404)
+    expect_secured("404", headers)
     status, _, _ = await request(port, "POST", listener("/feed"))
     expect("POST on a listener path", status, 405)
 
@@ -380,6 +419,7 @@ async def check_relay(port: int, stand_in: StandIn, audio: bytes) -> dict[str, f
     sent = {"cf-connecting-ip": CLIENT_IP, "cookie": "a=b", "user-agent": "ExampleApp/1.0"}
     status, headers, body = await request(port, "GET", listener("/feed"), sent)
     expect("feed", (status, body), (200, b"<rss></rss>"))
+    expect_secured("200", headers)
     expect("feed headers", {k: headers.get(k) for k in ("content-type", "etag", "cache-control")}, {
         "content-type": "application/rss+xml", "etag": '"a1"', "cache-control": "max-age=300",
     })  # fmt: skip
@@ -410,6 +450,7 @@ async def check_relay(port: int, stand_in: StandIn, audio: bytes) -> dict[str, f
         port, "GET", listener("/audio"), {"range": "bytes=100-299"}
     )
     expect("range", (status, body), (206, audio[100:300]))
+    expect_secured("206", headers)
     expect("content-range", headers.get("content-range"), f"bytes 100-299/{len(audio)}")
     expect("range forwarded", stand_in.requests[-1]["headers"]["range"], "bytes=100-299")
 
@@ -421,16 +462,66 @@ async def check_relay(port: int, stand_in: StandIn, audio: bytes) -> dict[str, f
     status, headers, body = await request(port, "GET", listener("/busy"))
     expect("origin 503", (status, body, headers.get("retry-after")), (503, b"busy", "120"))
     expect("origin 503 has no marker", "x-culvert" in headers, False)
+    expect_secured("origin 503", headers)
 
     status, headers, _ = await request(port, "GET", listener("/broken"))
     expect("origin_error", (status, headers.get("x-culvert")), (502, "origin_error"))
+    expect_secured("502", headers)
 
     status, headers, _ = await request(port, "GET", listener("/silent"))
     expect("timeout", (status, headers.get("x-culvert")), (504, "timeout"))
+    expect_secured("504", headers)
 
     ids = [r["id"] for r in stand_in.requests]
     expect("stream ids rise from 1", ids, list(range(1, len(ids) + 1)))
     return {"seconds": elapsed, "mib": len(audio) / MIB}
+
+
+async def check_stream_cap(port: int, stand_in: StandIn) -> None:
+    held = [
+        asyncio.create_task(request(port, "GET", listener("/hold"))) for _ in range(MAX_STREAMS)
+    ]
+
+    async def all_open() -> bool:
+        return sum(r["path"] == "/hold" for r in stand_in.requests) == MAX_STREAMS
+
+    await eventually("eight streams open", all_open)
+    seen = len(stand_in.requests)
+    status, headers, _ = await request(port, "GET", listener("/feed"))
+    expect("ninth stream", (status, headers.get("x-culvert")), (429, "limited"))
+    expect("ninth stream retry-after", headers.get("retry-after"), "5")
+    expect_secured("429", headers)
+    expect("no req frame for the refused stream", len(stand_in.requests), seen)
+    stand_in.release.set()
+    for reply_ in await asyncio.gather(*held):
+        expect("held stream", (reply_[0], reply_[2]), (200, b"held"))
+    status, _, body = await request(port, "GET", listener("/feed"))
+    expect("stream after one ended", (status, body), (200, b"<rss></rss>"))
+
+
+async def check_reconnect_during_stream(
+    port: int, stand_in: StandIn, audio: bytes
+) -> tuple[StandIn, asyncio.Task[None]]:
+    old = asyncio.create_task(asyncio.to_thread(partial_get, port, listener("/slow")))
+
+    async def slow_started() -> bool:
+        return any(r["path"] == "/slow" for r in stand_in.requests)
+
+    await eventually("slow stream started", slow_started)
+    reused = stand_in.requests[-1]["id"]
+    replacement = StandIn(await connect_instance(port), audio)
+    await replacement.ready()
+    serving = asyncio.create_task(replacement.serve())
+    status, got, broke = await asyncio.wait_for(old, 30)
+    expect("old stream aborted", (status, got > 0, broke), (200, True, True))
+    for _ in range(reused - 1):
+        await request(port, "GET", listener("/feed"))
+    status, headers, body = await request(port, "GET", listener("/audio"))
+    expect("new stream id", replacement.requests[-1]["id"], reused)
+    expect("new stream on the reused id", (status, len(body)), (200, len(audio)))
+    expect("new stream bytes", hashlib.sha256(body).digest(), hashlib.sha256(audio).digest())
+    expect("new stream was not cancelled", replacement.cancelled, set())
+    return replacement, serving
 
 
 async def check_cancel(port: int, stand_in: StandIn) -> None:
@@ -458,6 +549,8 @@ async def check_offline_and_tombstone(
         )
 
     await eventually("503 offline after the socket closed", offline)
+    _, headers, _ = await request(port, "GET", listener("/feed"))
+    expect_secured("503", headers)
     await asyncio.to_thread(tombstone)
     status, headers, _ = await request(port, "GET", listener("/feed"))
     expect("tombstone", (status, headers.get("x-culvert")), (410, "expired"))
@@ -471,7 +564,9 @@ async def run_checks(port: int, state: Path, size_mib: int) -> dict[str, float]:
     serving = asyncio.create_task(stand_in.serve())
     try:
         measured = await check_relay(port, stand_in, audio)
+        await check_stream_cap(port, stand_in)
         await check_cancel(port, stand_in)
+        stand_in, serving = await check_reconnect_during_stream(port, stand_in, audio)
 
         def tombstone() -> None:
             sql = "UPDATE instances SET tombstone = 1"

@@ -1,0 +1,58 @@
+"""The listener requests waiting on the instance, keyed by socket epoch and stream id. Plain Python."""
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass(eq=False)
+class Pending:
+    """One listener request: its head future, its body writer and what removes its abort listener."""
+
+    epoch: int
+    id: int
+    head: asyncio.Future[Any]
+    writer: Any = None
+    release: Callable[[], None] | None = None
+
+    @property
+    def key(self) -> tuple[int, int]:
+        return (self.epoch, self.id)
+
+
+class PendingTable:
+    """Stream ids restart on every socket, so only (epoch, id) names a request."""
+
+    def __init__(self) -> None:
+        self._items: dict[tuple[int, int], Pending] = {}
+
+    def add(self, epoch: int, stream_id: int, head: asyncio.Future[Any]) -> Pending:
+        item = Pending(epoch, stream_id, head)
+        self._items[item.key] = item
+        return item
+
+    def get(self, epoch: int, stream_id: int) -> Pending | None:
+        return self._items.get((epoch, stream_id))
+
+    def is_live(self, item: Pending) -> bool:
+        """True while `item` itself, not a later request with the same id, is the entry."""
+        return self._items.get(item.key) is item
+
+    def resolve_head(self, item: Pending, outcome: Any) -> bool:
+        """Answer the waiting listener once. Returns False for a stale or already answered item."""
+        if not self.is_live(item) or item.head.done():
+            return False
+        item.head.set_result(outcome)
+        return True
+
+    def drop(self, item: Pending) -> Any:
+        """Remove `item` if it is still the entry, run its release once and return its writer."""
+        if not self.is_live(item):
+            return None
+        del self._items[item.key]
+        release, item.release = item.release, None
+        if release is not None:
+            release()
+        writer, item.writer = item.writer, None
+        return writer

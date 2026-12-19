@@ -20,7 +20,7 @@ content.
 **Status: the relay skeleton is built and not deployed.** The Worker, the Durable Object
 and a local smoke test exist, and nothing runs on Cloudflare yet. A GET and HEAD, ranges and
 conditional requests relay end to end against a stand-in instance on a local dev server.
-Flow-control enforcement, secret rotation, limits and the admin API are not built yet.
+The stream cap is enforced. Window enforcement, secret rotation, bans, daily limits and the admin API are not built yet.
 The design is in [docs/design.md](docs/design.md) and the order of work, for
 both this repo and MinusPod, is in [docs/build-plan.md](docs/build-plan.md).
 

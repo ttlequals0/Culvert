@@ -61,3 +61,21 @@ def test_malformed_values_are_400(override: dict[str, str]) -> None:
 @pytest.mark.parametrize("protocol", ["0", "2", "99", "02"])
 def test_another_protocol_number_is_426(protocol: str) -> None:
     assert parse_connect(headers(x_culvert_protocol=protocol)) == failures.UNSUPPORTED_PROTOCOL
+
+
+def test_every_listener_answer_carries_the_security_headers() -> None:
+    answers = [v for v in vars(failures).values() if isinstance(v, failures.Answer)]
+    assert len(answers) >= 9
+    for answer in answers:
+        got = failures.listener_headers(answer.headers)
+        assert got["x-content-type-options"] == "nosniff", answer
+        assert got["content-security-policy"] == "default-src 'none'; sandbox", answer
+        assert {k: v for k, v in got.items() if k in answer.headers} == answer.headers
+
+
+def test_security_headers_replace_what_the_origin_sent() -> None:
+    got = failures.listener_headers(
+        {"content-type": "audio/mpeg", "content-security-policy": "script-src *"}
+    )
+    assert got["content-security-policy"] == "default-src 'none'; sandbox"
+    assert got["content-type"] == "audio/mpeg"

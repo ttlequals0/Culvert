@@ -214,13 +214,15 @@ An `err` from the app with an `id` other than `origin_error` is treated the same
 | Token never registered | 404 | none | Answered by the Worker, no socket involved |
 | Token tombstoned | 410 | `expired` | Answered by the Worker |
 | Registered, socket down | 503 | `offline` | `Retry-After: 300` |
-| Banned or over a limit | 429 | `limited` | `Retry-After` |
+| Banned, over a limit, or `maxStreams` streams already open | 429 | `limited` | `Retry-After` |
 | No `res` within 30 seconds | 504 | `timeout` | |
 | App sent `err` before `res` | 502 | `origin_error` | |
 | Method other than GET or HEAD | 405 | none | |
 | Origin 503, for example JIT processing | 503 | none | The origin's `Retry-After` and body |
 
-A socket that drops mid-stream aborts the response. The podcast app resumes with `Range`.
+Every listener response, the origin's and the relay's own, carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`. The relay sets both itself; an origin cannot send either, because neither is in the returned allowlist. All instances share one origin, so no instance may serve markup or script there. Content types and `Content-Disposition` are not restricted.
+
+A socket that drops mid-stream aborts the response, and one that drops or is replaced before `res` answers 503 `offline`. The podcast app resumes with `Range`.
 
 ## Limits
 

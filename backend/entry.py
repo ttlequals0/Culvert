@@ -6,6 +6,7 @@ socket and carries out the actions the logic in app.core.relay_object returns.
 
 import asyncio
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
@@ -32,6 +33,7 @@ from app.core import failures
 from app.core.connect import parse_connect
 from app.core.database import D1Database
 from app.core.identity import sha256_hex
+from app.core.pending import Pending, PendingTable
 from app.core.relay_object import (
     Abort,
     Action,
@@ -61,8 +63,13 @@ def py(value: Any) -> Any:
     return convert() if callable(convert) else value
 
 
-def reply(answer: failures.Answer) -> Any:
+def refusal(answer: failures.Answer) -> Any:
+    """A failure on the connect path, which no listener sees."""
     return Response("", status=answer.status, headers=answer.headers)
+
+
+def reply(answer: failures.Answer) -> Any:
+    return Response("", status=answer.status, headers=failures.listener_headers(answer.headers))
 
 
 def json_reply(payload: Any) -> Any:
@@ -113,7 +120,7 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
         if isinstance(parsed, failures.Answer) or upgrade != "websocket":
             answer = parsed if isinstance(parsed, failures.Answer) else failures.BAD_REQUEST
             log_event("connect", answer.status, 0, failures.error_class(answer))
-            return reply(answer)
+            return refusal(answer)
         return await object_for(self.env, sha256_hex(parsed.token)).fetch(request)
 
     async def listen(self, request: Any, route: Route) -> Any:
@@ -134,8 +141,7 @@ class Relay(DurableObject):  # type: ignore[misc]
             return [dict(py(row)) for row in py(sql.exec(statement, *params).toArray())]
 
         self.core = RelayCore(SqlKeyValue(run), D1Database(env.DB), load_settings(env))
-        self.writers: dict[int, Any] = {}
-        self.heads: dict[int, asyncio.Future[Any]] = {}
+        self.pending = PendingTable()
 
     async def fetch(self, request: Any) -> Any:
         route = classify(request.method, urlsplit(request.url).path)
@@ -157,13 +163,13 @@ class Relay(DurableObject):  # type: ignore[misc]
         result = await self.core.connect(headers, today)
         if result.refused is not None:
             log_event("connect", result.refused.status, 0, failures.error_class(result.refused))
-            return reply(result.refused)
+            return refusal(result.refused)
         previous = list(self.ctx.getWebSockets())
         client, server = WebSocketPair.new().object_values()
         self.ctx.acceptWebSocket(server)
         attach(server, result.epoch, 1)
         server.send(result.ready)
-        await self.run(result.actions, previous=previous)
+        await self.run(result.actions, result.previous_epoch, previous=previous)
         log_event("connect", 101)
         return Response(None, status=101, web_socket=client)
 
@@ -184,42 +190,55 @@ class Relay(DurableObject):  # type: ignore[misc]
             log_event("listener", opened.status, 0, failures.error_class(opened))
             return reply(opened)
         assert isinstance(opened, Opened)
-        attach(sock, int(attachment(sock)["epoch"]), self.core.next_id)
+        epoch = int(attachment(sock)["epoch"])
+        attach(sock, epoch, self.core.next_id)
         head: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        self.heads[opened.id] = head
-        self.on_disconnect(request, opened.id)
-        await self.run(opened.actions)
+        item = self.pending.add(epoch, opened.id, head)
+        item.release = self.on_disconnect(request, item)
+        await self.run(opened.actions, epoch)
         timeout = self.core.settings.limits.response_head_timeout_s
         done, _ = await asyncio.wait([head], timeout=timeout)
         if not done:
-            await self.run(self.core.on_head_timeout(opened.id))
+            await self.run(self.core.on_head_timeout(epoch, opened.id), epoch)
         outcome = await head
-        self.heads.pop(opened.id, None)
         if isinstance(outcome, failures.Answer):
             return reply(outcome)
         status, headers, readable = outcome
-        return Response(readable, status=status, headers=headers)
+        return Response(readable, status=status, headers=failures.listener_headers(headers))
 
-    def on_disconnect(self, request: Any, stream_id: int) -> None:
-        """Run `gone` when the listener's connection drops. The signal needs enable_request_signal."""
-        callback = create_proxy(lambda _event: asyncio.ensure_future(self.gone(stream_id)))
-        request.js_object.signal.addEventListener("abort", callback)
+    def on_disconnect(self, request: Any, item: Pending) -> Callable[[], None]:
+        """Run `gone` when the listener drops. Returns what removes the listener again."""
+        signal = request.js_object.signal
+        callback = create_proxy(lambda _event: asyncio.ensure_future(self.gone(item)))
+        signal.addEventListener("abort", callback)
 
-    async def gone(self, stream_id: int) -> None:
-        """The listener left, or a write to it failed: end the stream and tell the app."""
-        self.resolve_head(stream_id, failures.ORIGIN_ERROR)
-        await self.finish(stream_id, abort=True)
-        await self.run(self.core.on_listener_gone(stream_id))
+        def release() -> None:
+            signal.removeEventListener("abort", callback)
+            callback.destroy()
+
+        return release
+
+    async def gone(self, item: Pending) -> None:
+        """The listener left, or a write to it failed: end its stream and tell the app."""
+        if not self.pending.is_live(item):
+            return
+        self.pending.resolve_head(item, failures.ORIGIN_ERROR)
+        await self.finish(item, abort=True)
+        await self.run(self.core.on_listener_gone(item.epoch, item.id), item.epoch)
 
     async def run(
         self,
         actions: list[Action],
+        epoch: int,
         origin: Any = None,
         previous: list[Any] | None = None,
         buffer: Any = None,
     ) -> None:
-        """Carry out actions. `buffer` is the JavaScript view of the binary frame's payload."""
+        """Carry out actions on the streams of `epoch`. `buffer` is the binary frame's payload."""
         for action in actions:
+            item = None
+            if isinstance(action, Head | Fail | Write | End | Abort):
+                item = self.pending.get(epoch, action.id)
             match action:
                 case SendText(text):
                     sock = self.current_socket()
@@ -230,24 +249,23 @@ class Relay(DurableObject):  # type: ignore[misc]
                         ws.close(int(code), reason)
                 case CloseCurrent(code, reason):
                     origin.close(code, reason)
-                case Head(stream_id, status, headers, body):
-                    self.resolve_head(
-                        stream_id, (status, headers, self.open_body(stream_id, headers, body))
-                    )
-                case Fail(stream_id, answer):
-                    self.resolve_head(stream_id, answer)
-                    await self.finish(stream_id, abort=True)
+                case Head(_, status, headers, body) if item is not None:
+                    outcome = (status, headers, self.open_body(item, headers, body))
+                    self.pending.resolve_head(item, outcome)
+                case Fail(_, answer) if item is not None:
+                    self.pending.resolve_head(item, answer)
+                    await self.finish(item, abort=True)
                     log_event("listener", answer.status, 0, failures.error_class(answer))
-                case Write(stream_id, size):
-                    await self.write(stream_id, size, buffer)
-                case End(stream_id, status, nbytes):
-                    await self.finish(stream_id, abort=False)
+                case Write(_, size) if item is not None:
+                    await self.write(item, size, buffer)
+                case End(_, status, nbytes) if item is not None:
+                    await self.finish(item, abort=False)
                     log_event("listener", status, nbytes)
-                case Abort(stream_id, status, nbytes, error):
-                    await self.finish(stream_id, abort=True)
+                case Abort(_, status, nbytes, error) if item is not None:
+                    await self.finish(item, abort=True)
                     log_event("listener", status, nbytes, error)
 
-    def open_body(self, stream_id: int, headers: dict[str, str], body: bool) -> Any:
+    def open_body(self, item: Pending, headers: dict[str, str], body: bool) -> Any:
         """Create the body stream for a response. A known length goes out as Content-Length."""
         if not body:
             return None
@@ -255,16 +273,11 @@ class Relay(DurableObject):  # type: ignore[misc]
         known = length.isascii() and length.isdigit()
         stream = FixedLengthStream.new(int(length)) if known else TransformStream.new()
         writer = stream.writable.getWriter()
-        self.writers[stream_id] = writer
+        item.writer = writer
         return stream.readable
 
-    def resolve_head(self, stream_id: int, outcome: Any) -> None:
-        waiting = self.heads.get(stream_id)
-        if waiting is not None and not waiting.done():
-            waiting.set_result(outcome)
-
-    async def finish(self, stream_id: int, abort: bool) -> None:
-        writer = self.writers.pop(stream_id, None)
+    async def finish(self, item: Pending, abort: bool) -> None:
+        writer = self.pending.drop(item)
         if writer is None:
             return
         try:
@@ -272,34 +285,34 @@ class Relay(DurableObject):  # type: ignore[misc]
         except Exception:
             pass  # the listener already left
 
-    async def write(self, stream_id: int, size: int, buffer: Any) -> None:
-        writer = self.writers.get(stream_id)
+    async def write(self, item: Pending, size: int, buffer: Any) -> None:
+        writer = item.writer
         if writer is None:
             return
         try:
             await writer.write(buffer)
         except Exception:
-            await self.gone(stream_id)
+            await self.gone(item)
             return
-        await self.run(self.core.on_drained(stream_id, size))
+        await self.run(self.core.on_drained(item.epoch, item.id, size), item.epoch)
 
     async def webSocketMessage(self, ws: Any, message: Any) -> None:
-        if not self.core.is_current(attachment(ws).get("epoch", -1)):
-            return
+        epoch = int(attachment(ws).get("epoch", -1))
         try:
             if isinstance(message, str):
-                await self.run(self.core.on_text(message), origin=ws)
+                await self.run(self.core.on_text(message, epoch), epoch, origin=ws)
                 return
             size = int(message.byteLength)
             stream_id = DataView.new(message).getUint32(0, False) if size >= 4 else 0
             payload = Uint8Array.new(message, 4)
-            await self.run(self.core.on_binary(stream_id, size), origin=ws, buffer=payload)
+            actions = self.core.on_binary(stream_id, size, epoch)
+            await self.run(actions, epoch, origin=ws, buffer=payload)
         except Exception as exc:
             log_event("socket", 500, 0, type(exc).__name__)
 
     async def webSocketClose(self, ws: Any, code: int, reason: str, was_clean: bool) -> None:
         epoch = attachment(ws).get("epoch", -1)
-        await self.run(self.core.on_socket_closed(epoch))
+        await self.run(self.core.on_socket_closed(epoch), epoch)
 
     async def webSocketError(self, ws: Any, error: Any) -> None:
         await self.webSocketClose(ws, 1006, "", False)

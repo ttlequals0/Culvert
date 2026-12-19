@@ -37,6 +37,7 @@ LISTENER_AND_OBJECT_MODULES = [
     "app.core.connect",
     "app.core.frames",
     "app.core.streams",
+    "app.core.pending",
     "app.core.storage",
     "app.core.instances",
     "app.core.database",

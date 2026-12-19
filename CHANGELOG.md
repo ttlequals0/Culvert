@@ -8,6 +8,9 @@ has its own version, in `contract/README.md`.
 
 ### Added
 
+- The relay refuses a listener request with 429, `X-Culvert: limited` and `Retry-After: 5` when the instance already has `maxStreams` streams open, before any request reaches the app.
+- Every listener response, the origin's and the relay's own, carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`, because all instances share one origin.
+
 - Relay skeleton, not yet deployed: a Python Worker and a Durable Object per instance that accept the instance's hibernating WebSocket, register a token on its first authenticated connect, and relay GET and HEAD requests as streams, with status and allowlisted header pass-through, `ack`, `cancel`, and the 404, 405, 410, 502, 503 and 504 answers from the design.
 - `GET /v1/health` and `GET /v1/contract`, reporting the server and contract versions.
 - D1 `instances` table and migration. The Worker answers an unknown token 404 and a tombstoned one 410 from one primary-key read, without waking a Durable Object.
@@ -25,6 +28,7 @@ has its own version, in `contract/README.md`.
 
 ### Changed
 
+- A listener whose request is waiting for a response when the instance's socket drops or is replaced gets 503 `offline`.
 - Design and build plan updated: checked against MinusPod 2.104.31, and unknown addresses are answered from D1 without waking a Durable Object.
 - Relay work merges and deploys in stages, one pull request per phase, and MinusPod vendors the contract fixtures pinned to a Culvert commit.
 

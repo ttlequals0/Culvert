@@ -1,10 +1,18 @@
 """The relay's own answers to a listener or an instance, with their `X-Culvert` values."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from app.contract import XCulvert
 
 OFFLINE_RETRY_AFTER_S = "300"
+# A full instance frees a slot within seconds, so a short wait lets the podcast app retry soon.
+LIMITED_RETRY_AFTER_S = "5"
+# One shared origin serves every instance, so no instance may run script or markup there.
+SECURITY_HEADERS = {
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'none'; sandbox",
+}
 
 
 @dataclass(frozen=True)
@@ -27,9 +35,15 @@ BAD_REQUEST = Answer(400)
 EXPIRED = with_marker(410, XCulvert.EXPIRED)
 OFFLINE = with_marker(503, XCulvert.OFFLINE, retry_after=OFFLINE_RETRY_AFTER_S)
 TIMEOUT = with_marker(504, XCulvert.TIMEOUT)
+LIMITED = with_marker(429, XCulvert.LIMITED, retry_after=LIMITED_RETRY_AFTER_S)
 ORIGIN_ERROR = with_marker(502, XCulvert.ORIGIN_ERROR)
 SECRET_REJECTED = with_marker(401, XCulvert.SECRET_REJECTED)
 UNSUPPORTED_PROTOCOL = with_marker(426, XCulvert.PROTOCOL)
+
+
+def listener_headers(headers: Mapping[str, str]) -> dict[str, str]:
+    """The headers of a listener response with the relay's security headers set over them."""
+    return {**headers, **SECURITY_HEADERS}
 
 
 def error_class(answer: Answer) -> str:
