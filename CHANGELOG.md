@@ -9,10 +9,10 @@ has its own version, in `contract/README.md`.
 ### Added
 
 - Logo and icon in `assets/`, in light and dark versions, shown at the top of the README.
-- Takedown request form, and the privacy and acceptable-use pages in `docs/`, written ahead of the build.
+- Takedown request form, and the privacy and acceptable-use pages in `docs/`.
 - Build plan in `docs/build-plan.md`.
 - Design plan in `docs/design.md`.
-- Agreed defaults for limits, retention and identity lengths in `backend/app/config.py`, pinned by tests.
+- Defaults for limits, retention and identity lengths in `backend/app/config.py`, pinned by tests.
 
 ### Removed
 

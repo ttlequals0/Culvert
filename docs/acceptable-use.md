@@ -2,7 +2,7 @@
 
 This covers the relay the project runs at `culvert.minuspod.app`. Someone who runs their own relay sets their own rules.
 
-Culvert is not deployed yet. This page describes how the service is meant to be used once it is.
+Culvert is not deployed yet. These rules apply once it is.
 
 ## What the relay is for
 
@@ -22,7 +22,7 @@ Culvert gives your own MinusPod server a public feed address, so podcast apps th
 
 - Each server has limits on concurrent streams and on daily use. The maintainer may lower them for a server that uses a large share of the daily budget.
 - The maintainer may stop relaying for a server that breaks these rules. A banned address answers with an error, and the server's local feeds keep working.
-- Limits are best effort. They exist to keep the relay available to everyone.
+- Limits are best effort and exist to keep the relay available to everyone.
 
 ## Complaints
 
