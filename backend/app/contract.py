@@ -180,8 +180,8 @@ def _check_fields(obj: dict[str, Any], fields: dict[str, type], where: str) -> l
     return errors
 
 
-def validate_frame(frame: dict[str, Any], where: str = "frame") -> list[str]:
-    """Return the problems with a text frame, empty when it matches the spec."""
+def validate_frame(frame: dict[str, Any], where: str = "frame", lenient: bool = False) -> list[str]:
+    """Return the problems with a text frame. `lenient` leaves out what a live relay answers itself."""
     try:
         ftype = FrameType(str(frame.get("type")))
     except ValueError:
@@ -198,11 +198,11 @@ def validate_frame(frame: dict[str, Any], where: str = "frame") -> list[str]:
             errors.append(f"{where}: path must start with '/'")
         if "?" in frame["query"]:
             errors.append(f"{where}: query must not start with '?'")
-    if ftype is FrameType.ROTATE and not HEX64.fullmatch(frame["secret"]):
+    if ftype is FrameType.ROTATE and not lenient and not HEX64.fullmatch(frame["secret"]):
         errors.append(f"{where}: secret must be 64 lowercase hex")
     if ftype is FrameType.ACK and frame["bytes"] < 0:
         errors.append(f"{where}: bytes must not be negative")
-    if ftype is FrameType.ERR:
+    if ftype is FrameType.ERR and not lenient:
         if frame["code"] not in {c.value for c in ErrorCode}:
             errors.append(f"{where}: unknown error code {frame['code']!r}")
     return errors

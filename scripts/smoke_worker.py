@@ -36,9 +36,11 @@ READY_SECONDS = 240.0
 CHECK_SECONDS = 120.0
 LOG_TAIL_LINES = 60
 HEAD_TIMEOUT_S = 3
+STALL_TIMEOUT_S = 3
 TOKEN = "a1b2c3d4" * 8
 SECRET = "0f1e2d3c" * 8
 OTHER_SECRET = "9a8b7c6d" * 8
+NEW_SECRET = "5e4d3c2b" * 8
 UNKNOWN_TOKEN = "e7e7e7e7" * 8
 CLIENT_IP = "203.0.113.7"
 KEY = "key=feedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0de"
@@ -48,6 +50,13 @@ SECURITY = {
     "content-security-policy": "default-src 'none'; sandbox",
 }
 MAX_STREAMS = 8
+LISTENER_RCVBUF = 8192
+BLOCK_ROTATION_SQL = (
+    "CREATE TRIGGER block_rotation BEFORE UPDATE OF secret_hash ON instances "
+    "BEGIN SELECT RAISE(ABORT, 'rotation blocked'); END"
+)
+ALLOW_ROTATION_SQL = "DROP TRIGGER block_rotation"
+TOMBSTONE_SQL = "UPDATE instances SET tombstone = 1"
 # The default pool is sized by core count and would starve the held requests on a small runner.
 CLIENTS = ThreadPoolExecutor(max_workers=2 * MAX_STREAMS)
 FORWARDED = {
@@ -127,7 +136,9 @@ def stop(proc: subprocess.Popen[bytes]) -> None:
 
 def log_tail(path: Path) -> str:
     lines = path.read_text(errors="replace").splitlines()
-    return scrub("\n".join(lines[-LOG_TAIL_LINES:]), literals=(TOKEN, SECRET, OTHER_SECRET))
+    return scrub(
+        "\n".join(lines[-LOG_TAIL_LINES:]), literals=(TOKEN, SECRET, OTHER_SECRET, NEW_SECRET)
+    )
 
 
 Reply = tuple[int, dict[str, str], bytes]
@@ -183,6 +194,9 @@ class StandIn:
     requests: list[dict[str, Any]] = field(default_factory=list)
     cancelled: set[int] = field(default_factory=set)
     unacked: dict[int, int] = field(default_factory=dict)
+    peak_unacked: dict[int, int] = field(default_factory=dict)
+    errors: list[dict[str, Any]] = field(default_factory=list)
+    control: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
     acks: asyncio.Condition = field(default_factory=asyncio.Condition)
     release: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -201,12 +215,20 @@ class StandIn:
                     tasks.append(asyncio.create_task(self.answer(frame)))
                 elif frame["type"] == "ack":
                     async with self.acks:
-                        self.unacked[frame["id"]] -= frame["bytes"]
+                        self.unacked[frame["id"]] = (
+                            self.unacked.get(frame["id"], 0) - frame["bytes"]
+                        )
                         self.acks.notify_all()
                 elif frame["type"] == "cancel":
                     self.cancelled.add(frame["id"])
                     async with self.acks:
                         self.acks.notify_all()
+                elif frame["type"] == "err":
+                    self.errors.append(frame)
+                    if "id" not in frame:
+                        self.control.put_nowait(frame)
+                elif frame["type"] == "rotated":
+                    self.control.put_nowait(frame)
         except ConnectionClosed:
             pass
         finally:
@@ -218,21 +240,27 @@ class StandIn:
             json.dumps({"type": "res", "id": sid, "status": status, "headers": headers})
         )
 
+    async def send_piece(self, sid: int, piece: bytes) -> bool:
+        """Send one binary frame once the window has room. False when the stream was cancelled."""
+
+        def has_room() -> bool:
+            return self.unacked[sid] + len(piece) <= self.window or sid in self.cancelled
+
+        async with self.acks:
+            await self.acks.wait_for(has_room)
+        if sid in self.cancelled:
+            return False
+        self.unacked[sid] += len(piece)
+        self.peak_unacked[sid] = max(self.peak_unacked.get(sid, 0), self.unacked[sid])
+        await self.ws.send(struct.pack(">I", sid) + piece)
+        return True
+
     async def send_body(self, sid: int, body: bytes, pause: float = 0.0) -> None:
         """Send a body in chunk-sized frames, waiting for acks as the flow-control rule says."""
         self.unacked[sid] = 0
         for start in range(0, len(body), self.chunk):
-            piece = body[start : start + self.chunk]
-
-            def has_room(size: int = len(piece)) -> bool:
-                return self.unacked[sid] + size <= self.window or sid in self.cancelled
-
-            async with self.acks:
-                await self.acks.wait_for(has_room)
-            if sid in self.cancelled:
+            if not await self.send_piece(sid, body[start : start + self.chunk]):
                 return
-            self.unacked[sid] += len(piece)
-            await self.ws.send(struct.pack(">I", sid) + piece)
             if pause:
                 await asyncio.sleep(pause)
         await self.ws.send(json.dumps({"type": "end", "id": sid}))
@@ -301,6 +329,16 @@ class StandIn:
             )
             await self.send_body(sid, audio[: self.chunk])
             await asyncio.Event().wait()  # the rest never comes
+        elif path == "/endless":
+            await self.send_res(sid, 200, {"content-type": "audio/mpeg"})
+            self.unacked[sid] = 0
+            while await self.send_piece(sid, audio[: self.chunk]):
+                pass
+        elif path == "/overrun":
+            await self.send_res(sid, 200, {"content-type": "audio/mpeg"})
+            piece = struct.pack(">I", sid) + bytes(self.chunk)
+            for _ in range(4 * self.window // self.chunk):  # ignores the window on purpose
+                await self.ws.send(piece)
         elif path == "/stream":
             await self.send_res(sid, 200, {"content-type": "audio/mpeg"})
             await self.send_body(sid, audio, pause=0.05)
@@ -499,6 +537,12 @@ async def check_stream_cap(port: int, stand_in: StandIn) -> None:
     expect("ninth stream retry-after", headers.get("retry-after"), "5")
     expect_secured("429", headers)
     expect("no req frame for the refused stream", len(stand_in.requests), seen)
+    await asyncio.sleep(STALL_TIMEOUT_S + 1)  # streams the app has not answered are not stalled
+    expect(
+        "idle streams were not cancelled",
+        stand_in.cancelled & {r["id"] for r in stand_in.requests[-MAX_STREAMS - 1 :]},
+        set(),
+    )
     stand_in.release.set()
     for reply_ in await asyncio.gather(*held):
         expect("held stream", (reply_[0], reply_[2]), (200, b"held"))
@@ -547,7 +591,16 @@ async def check_cancel(port: int, stand_in: StandIn) -> None:
 async def check_offline_and_tombstone(
     port: int, stand_in: StandIn, tombstone: Callable[[], None]
 ) -> None:
+    silent = asyncio.create_task(request(port, "GET", listener("/silent")))
+    seen = len(stand_in.requests)
+
+    async def silent_open() -> bool:
+        return len(stand_in.requests) > seen
+
+    await eventually("request waiting for a response", silent_open)
     await stand_in.ws.close()
+    status, headers, _ = await silent
+    expect("socket dropped before res", (status, headers.get("x-culvert")), (503, "offline"))
 
     async def offline() -> bool:
         status, headers, _ = await request(port, "GET", listener("/feed"))
@@ -565,6 +618,195 @@ async def check_offline_and_tombstone(
     expect("tombstone", (status, headers.get("x-culvert")), (410, "expired"))
 
 
+@dataclass
+class RawListener:
+    """A listener on a raw socket with a small receive buffer, so the Worker feels backpressure."""
+
+    reader: asyncio.StreamReader
+    writer: asyncio.StreamWriter
+    status: int
+    headers: dict[str, str]
+    first: bytes
+
+    async def read_to_end(self, seconds: float = 30.0) -> bytes:
+        """Everything until the connection ends. A reset ends it like a close does."""
+        chunks = [self.first]
+        try:
+            while chunk := await asyncio.wait_for(self.reader.read(256 * 1024), seconds):
+                chunks.append(chunk)
+        except ConnectionError:
+            pass
+        return b"".join(chunks)
+
+    def close(self) -> None:
+        self.writer.close()
+
+
+async def open_listener(port: int, path: str) -> RawListener:
+    sock = socket.socket()
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, LISTENER_RCVBUF)
+    sock.setblocking(False)
+    await asyncio.get_running_loop().sock_connect(sock, ("127.0.0.1", port))
+    reader, writer = await asyncio.open_connection(sock=sock, limit=64 * 1024)
+    writer.write(f"GET {path} HTTP/1.1\r\nHost: culvert\r\nConnection: close\r\n\r\n".encode())
+    head, _, first = (await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 30)).partition(
+        b"\r\n\r\n"
+    )
+    lines = head.decode("latin-1").split("\r\n")
+    headers = {k.lower(): v.strip() for k, _, v in (line.partition(":") for line in lines[1:])}
+    return RawListener(reader, writer, int(lines[0].split()[1]), headers, first)
+
+
+async def check_window_enforced(port: int, stand_in: StandIn) -> None:
+    listener_ = await open_listener(port, listener("/overrun"))
+    expect("overrun status", listener_.status, 200)
+    sid = stand_in.requests[-1]["id"]
+
+    async def exceeded() -> bool:
+        return any(e.get("id") == sid and e["code"] == "window_exceeded" for e in stand_in.errors)
+
+    await eventually("err window_exceeded", exceeded)
+    await asyncio.sleep(1.0)  # the rest of the burst lands and must be dropped silently
+    codes = [e["code"] for e in stand_in.errors if e.get("id") == sid]
+    expect("errors for the overrunning stream", codes, ["window_exceeded"])
+    received = await listener_.read_to_end()
+    if received.endswith(b"0\r\n\r\n"):
+        raise Failed("the overrun response ended cleanly instead of being aborted")
+    listener_.close()
+    status, _, body = await request(port, "GET", listener("/feed"))
+    expect("stream after the overrun", (status, body), (200, b"<rss></rss>"))
+
+
+async def check_slow_listener(port: int, stand_in: StandIn, audio: bytes) -> float:
+    listener_ = await open_listener(port, listener("/audio"))
+    sid = stand_in.requests[-1]["id"]
+    digest = hashlib.sha256(listener_.first)
+    got = len(listener_.first)
+    for turn in range(40):  # pauses stay under the stall timeout, so progress however slow is kept
+        chunk = await asyncio.wait_for(listener_.reader.read(256 * 1024), 30)
+        digest.update(chunk)
+        got += len(chunk)
+        await asyncio.sleep(STALL_TIMEOUT_S / 2 if turn % 10 == 0 else 0.05)
+    rest = await listener_.read_to_end()
+    digest.update(rest)
+    got += len(rest)
+    listener_.close()
+    expect("slow listener bytes", got, len(audio))
+    expect("slow listener sha256", digest.hexdigest(), hashlib.sha256(audio).hexdigest())
+    expect("slow listener was not cancelled", sid in stand_in.cancelled, False)
+    peak = stand_in.peak_unacked[sid]
+    if not 0 < peak <= stand_in.window:
+        raise Failed(f"unacknowledged bytes peaked at {peak}, window is {stand_in.window}")
+    return peak / MIB
+
+
+async def check_stalled_listeners(port: int, stand_in: StandIn) -> float:
+    started = time.monotonic()
+    held = [await open_listener(port, listener("/endless")) for _ in range(MAX_STREAMS)]
+    sids = {r["id"] for r in stand_in.requests[-MAX_STREAMS:]}
+
+    async def all_cancelled() -> bool:
+        return sids <= stand_in.cancelled
+
+    await eventually("cancel for every stalled stream", all_cancelled, 4 * STALL_TIMEOUT_S + 10)
+    elapsed = time.monotonic() - started
+    if elapsed < STALL_TIMEOUT_S:
+        raise Failed(f"streams were cancelled after {elapsed:.1f} s, before the stall timeout")
+    for one in held:
+        if (await one.read_to_end(10.0)).endswith(b"0\r\n\r\n"):
+            raise Failed("a stalled response ended cleanly instead of being aborted")
+        one.close()
+    status, _, body = await request(port, "GET", listener("/feed"))
+    expect("slot after the stalled streams ended", (status, body), (200, b"<rss></rss>"))
+    return elapsed
+
+
+async def rotate_on(stand_in: StandIn, secret: str) -> dict[str, Any]:
+    await stand_in.ws.send(json.dumps({"type": "rotate", "secret": secret}))
+    return await asyncio.wait_for(stand_in.control.get(), 20)
+
+
+async def takeover(
+    port: int, audio: bytes, secret: str, old: StandIn
+) -> tuple[StandIn, asyncio.Task[None]]:
+    """Connect again, which closes the old socket with 4001, and serve on the new one."""
+    fresh = StandIn(await connect_instance(port, secret), audio)
+    await fresh.ready()
+
+    async def replaced() -> bool:
+        return old.ws.protocol.close_rcvd is not None
+
+    await eventually("the old socket is closed", replaced, 10.0)
+    close = old.ws.protocol.close_rcvd
+    expect("replaced socket close code", close.code if close else None, 4001)
+    return fresh, asyncio.create_task(fresh.serve())
+
+
+async def check_rotation(
+    port: int, stand_in: StandIn, audio: bytes, sql: Callable[[str], None]
+) -> tuple[StandIn, asyncio.Task[None]]:
+    await asyncio.to_thread(sql, BLOCK_ROTATION_SQL)
+    failed = await rotate_on(stand_in, NEW_SECRET)
+    expect("rotation with D1 refusing the write", failed, {"type": "err", "code": "rotate_failed"})
+    await asyncio.wait_for(await stand_in.ws.ping(), 10)  # the socket stays open
+    base = {"X-Culvert-Protocol": "1", "X-Culvert-Token": TOKEN}
+    status, _ = await refused(port, {**base, "X-Culvert-Secret": NEW_SECRET})
+    expect("new secret after a failed rotation", status, 401)
+    await asyncio.to_thread(sql, ALLOW_ROTATION_SQL)
+
+    silent_before = sum(r["path"] == "/silent" for r in stand_in.requests)
+    silent = asyncio.create_task(request(port, "GET", listener("/silent")))
+
+    async def silent_open() -> bool:
+        return sum(r["path"] == "/silent" for r in stand_in.requests) > silent_before
+
+    await eventually("request waiting for a response", silent_open)
+    expect("rotation", await rotate_on(stand_in, NEW_SECRET), {"type": "rotated"})
+    status, headers = await refused(port, {**base, "X-Culvert-Secret": SECRET})
+    expect(
+        "old secret after rotation", (status, headers.get("x-culvert")), (401, "secret_rejected")
+    )
+    renewed, serving = await takeover(port, audio, NEW_SECRET, stand_in)
+    status, headers, _ = await silent
+    expect("replaced before res", (status, headers.get("x-culvert")), (503, "offline"))
+    expect("rotate back", await rotate_on(renewed, SECRET), {"type": "rotated"})
+    serving.cancel()
+    return await takeover(port, audio, SECRET, renewed)
+
+
+async def check_malformed_frames(port: int, chunk: int) -> None:
+    cases: list[tuple[str, str | bytes]] = [
+        ("not json", "not json"),
+        ("wrong type", json.dumps({"type": "res", "id": "1", "status": 200, "headers": {}})),
+        ("missing field", json.dumps({"type": "end"})),
+        ("rotate without a secret", json.dumps({"type": "rotate"})),
+        ("binary under five bytes", b"\x00\x00\x00\x01"),
+        ("binary over the chunk", b"\x00\x00\x00\x01" + bytes(chunk + 1)),
+    ]
+    for label, message in cases:
+        ws = await connect_instance(port)
+        await asyncio.wait_for(ws.recv(), 10)
+        await ws.send(message)
+        reply = json.loads(await asyncio.wait_for(ws.recv(), 10))
+        expect(f"{label}: reply", reply, {"type": "err", "code": "bad_frame"})
+        await asyncio.wait_for(ws.wait_closed(), 10)
+        expect(f"{label}: close code", ws.close_code, 4003)
+    ws = await connect_instance(port)
+    await asyncio.wait_for(ws.recv(), 10)
+    await ws.send(json.dumps({"type": "future", "id": 1, "extra": [1]}))
+    await ws.send(json.dumps({"type": "end", "id": 99, "extra": 1}))
+    reply = json.loads(await asyncio.wait_for(ws.recv(), 10))
+    expect(
+        "unknown type ignored, unknown id answered",
+        reply,
+        {"type": "err", "code": "unknown_id", "id": 99},
+    )
+    await ws.send(b"\x00\x00\x00\x4d" + b"x")
+    reply = json.loads(await asyncio.wait_for(ws.recv(), 10))
+    expect("binary for an unknown id", reply, {"type": "err", "code": "unknown_id", "id": 77})
+    await ws.close()
+
+
 async def step[T](label: str, work: Awaitable[T]) -> T:
     """Run one check and name it in the failure."""
     try:
@@ -579,24 +821,36 @@ async def run_checks(port: int, state: Path, size_mib: int) -> dict[str, float]:
     await check_connect_refusals(port)
     stand_in = await check_registration(port, contract_version(), audio)
     serving = asyncio.create_task(stand_in.serve())
+
+    def sql(statement: str) -> None:
+        done = run_cli(
+            ["uv", "run", "pywrangler", "d1", "execute", D1_NAME, "--local", "--command", statement]
+            + ["--persist-to", str(state)],
+            MIGRATE_SECONDS,
+        )
+        if done.returncode:
+            raise Failed(
+                f"could not run {statement[:40]!r}:\n{(done.stdout + done.stderr)[-1500:]}"
+            )
+
     try:
         measured = await step("relay", check_relay(port, stand_in, audio))
         await step("stream cap", check_stream_cap(port, stand_in))
+        await step("window enforcement", check_window_enforced(port, stand_in))
+        measured["peak_mib"] = await step(
+            "slow listener", check_slow_listener(port, stand_in, audio)
+        )
+        measured["stall_s"] = await step(
+            "stalled listeners", check_stalled_listeners(port, stand_in)
+        )
         await step("cancel", check_cancel(port, stand_in))
         reconnect = check_reconnect_during_stream(port, stand_in, audio)
         stand_in, serving = await step("reconnect during stream", reconnect)
-
-        def tombstone() -> None:
-            sql = "UPDATE instances SET tombstone = 1"
-            done = run_cli(
-                ["uv", "run", "pywrangler", "d1", "execute", D1_NAME, "--local", "--command", sql]
-                + ["--persist-to", str(state)],
-                MIGRATE_SECONDS,
-            )
-            if done.returncode:
-                raise Failed(f"could not tombstone the row:\n{(done.stdout + done.stderr)[-1500:]}")
-
-        await step("offline and tombstone", check_offline_and_tombstone(port, stand_in, tombstone))
+        stand_in, serving = await step("rotation", check_rotation(port, stand_in, audio, sql))
+        await step("malformed frames", check_malformed_frames(port, stand_in.chunk))
+        stand_in, serving = await step("takeover", takeover(port, audio, SECRET, stand_in))
+        offline = check_offline_and_tombstone(port, stand_in, lambda: sql(TOMBSTONE_SQL))
+        await step("offline and tombstone", offline)
     finally:
         serving.cancel()
     return measured
@@ -617,7 +871,12 @@ def smoke(size_mib: int) -> int:
             return 1
         server_cmd = ["uv", "run", "pywrangler", "dev", "--ip", "127.0.0.1", "--port", str(port)]
         server_cmd += ["--persist-to", str(state), "--show-interactive-dev-session=false"]
-        server_cmd += ["--var", f"RESPONSE_HEAD_TIMEOUT_S:{HEAD_TIMEOUT_S}", "ENVIRONMENT:smoke"]
+        server_cmd += [
+            "--var",
+            f"RESPONSE_HEAD_TIMEOUT_S:{HEAD_TIMEOUT_S}",
+            f"STALL_TIMEOUT_S:{STALL_TIMEOUT_S}",
+        ]
+        server_cmd += ["ENVIRONMENT:smoke"]
         proc: subprocess.Popen[bytes] | None = None
         failure = ""
         measured: dict[str, float] = {}
@@ -648,6 +907,10 @@ def smoke(size_mib: int) -> int:
             print(log_tail(log_path))
             return 1
     rate = measured["mib"] / measured["seconds"]
+    print(
+        f"slow listener: peak {measured['peak_mib']:.2f} MiB unacknowledged of a 4 MiB window; "
+        f"stalled streams cancelled after {measured['stall_s']:.1f} s (timeout {STALL_TIMEOUT_S} s)"
+    )
     print(
         f"relayed {measured['mib']:.0f} MiB byte-identical in {measured['seconds']:.2f} s "
         f"({rate:.1f} MiB/s) through the local Worker"

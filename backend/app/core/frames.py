@@ -29,18 +29,20 @@ def encode(frame: dict[str, Any]) -> str:
 
 
 def decode_text(text: str) -> dict[str, Any]:
-    """Parse a text frame and check it against the specification. Unknown types are not errors."""
+    """Parse a text frame and check its shape. Unknown types, error codes and secret shapes pass."""
     try:
         frame = json.loads(text)
     except ValueError as exc:
         raise FrameError("not JSON") from exc
     if not isinstance(frame, dict):
         raise FrameError("not an object")
+    if not isinstance(frame.get("type"), str):
+        raise FrameError("no type")
     try:
-        FrameType(str(frame.get("type")))
+        FrameType(frame["type"])
     except ValueError:
         return frame  # peers ignore frame types they do not know
-    problems = validate_frame(frame)
+    problems = validate_frame(frame, lenient=True)
     if problems:
         raise FrameError(problems[0])
     return frame

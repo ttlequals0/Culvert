@@ -18,7 +18,6 @@ from js import (  # type: ignore[import-not-found]
     TransformStream,
     Uint8Array,
     WebSocketPair,
-    WebSocketRequestResponsePair,
 )
 from pyodide.ffi import create_proxy, to_js  # type: ignore[import-not-found]
 from workers import DurableObject, Response, WorkerEntrypoint  # type: ignore[import-not-found]
@@ -134,7 +133,6 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
 class Relay(DurableObject):  # type: ignore[misc]
     def __init__(self, ctx: Any, env: Any) -> None:
         super().__init__(ctx, env)
-        self.ctx.setWebSocketAutoResponse(WebSocketRequestResponsePair.new("ping", "pong"))
         sql = ctx.storage.sql
 
         def run(statement: str, params: Any) -> list[dict[str, Any]]:
@@ -204,7 +202,18 @@ class Relay(DurableObject):  # type: ignore[misc]
         if isinstance(outcome, failures.Answer):
             return reply(outcome)
         status, headers, readable = outcome
+        if readable is not None and self.pending.is_live(item):
+            item.watch = asyncio.ensure_future(self.watch(item))
         return Response(readable, status=status, headers=failures.listener_headers(headers))
+
+    async def watch(self, item: Pending) -> None:
+        """End the stream when its listener drains nothing for the stall timeout."""
+        while (delay := self.core.stall_delay(item.epoch, item.id)) is not None:
+            if delay > 0:
+                await asyncio.sleep(delay)
+            elif actions := self.core.on_stalled(item.epoch, item.id):
+                await self.run(actions, item.epoch)
+                return
 
     def on_disconnect(self, request: Any, item: Pending) -> Callable[[], None]:
         """Run `gone` when the listener drops. Returns what removes the listener again."""
@@ -300,7 +309,8 @@ class Relay(DurableObject):  # type: ignore[misc]
         epoch = int(attachment(ws).get("epoch", -1))
         try:
             if isinstance(message, str):
-                await self.run(self.core.on_text(message, epoch), epoch, origin=ws)
+                actions = await self.core.complete(self.core.on_text(message, epoch), epoch)
+                await self.run(actions, epoch, origin=ws)
                 return
             size = int(message.byteLength)
             stream_id = DataView.new(message).getUint32(0, False) if size >= 4 else 0

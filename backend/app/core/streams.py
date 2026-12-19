@@ -25,6 +25,7 @@ class Stream:
     received: int = 0  # payload bytes the app has sent
     drained: int = 0  # payload bytes written to the listener
     acked: int = 0  # payload bytes reported to the app in ack frames
+    progress_at: float = 0.0  # when bytes last drained, or first waited to drain
 
     @property
     def unacked(self) -> int:

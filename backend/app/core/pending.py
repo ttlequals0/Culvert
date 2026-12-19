@@ -8,13 +8,14 @@ from typing import Any
 
 @dataclass(eq=False)
 class Pending:
-    """One listener request: its head future, its body writer and what removes its abort listener."""
+    """One listener request: its head future, body writer, stall watcher and abort listener release."""
 
     epoch: int
     id: int
     head: asyncio.Future[Any]
     writer: Any = None
     release: Callable[[], None] | None = None
+    watch: asyncio.Task[Any] | None = None
 
     @property
     def key(self) -> tuple[int, int]:
@@ -47,12 +48,15 @@ class PendingTable:
         return True
 
     def drop(self, item: Pending) -> Any:
-        """Remove `item` if it is still the entry, run its release once and return its writer."""
+        """Remove `item` if it is still the entry, stop its watcher, run its release and return its writer."""
         if not self.is_live(item):
             return None
         del self._items[item.key]
         release, item.release = item.release, None
         if release is not None:
             release()
+        watch, item.watch = item.watch, None
+        if watch is not None and watch is not asyncio.current_task():
+            watch.cancel()
         writer, item.writer = item.writer, None
         return writer

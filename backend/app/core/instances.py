@@ -46,3 +46,10 @@ async def touch(db: Database, token_hash: str, day: str) -> None:
     await db.execute(
         "UPDATE instances SET last_connected_day = ? WHERE token_hash = ?", [day, token_hash]
     )
+
+
+async def set_secret_hash(db: Database, token_hash: str, secret_hash: str) -> None:
+    """Replace the stored secret hash of one instance."""
+    await db.execute(
+        "UPDATE instances SET secret_hash = ? WHERE token_hash = ?", [secret_hash, token_hash]
+    )
