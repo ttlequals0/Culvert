@@ -41,6 +41,15 @@ SECRET_REJECTED = with_marker(401, XCulvert.SECRET_REJECTED)
 UNSUPPORTED_PROTOCOL = with_marker(426, XCulvert.PROTOCOL)
 
 
+# The relay cannot register instances: a platform failure from the app's side, so it backs off.
+UNAVAILABLE = Answer(503, {"retry-after": OFFLINE_RETRY_AFTER_S})
+
+
+def limited_until(retry_after_s: int) -> Answer:
+    """429 for a banned or over-limit instance. The wait runs to the next daily reset."""
+    return with_marker(429, XCulvert.LIMITED, retry_after=str(retry_after_s))
+
+
 def listener_headers(headers: Mapping[str, str]) -> dict[str, str]:
     """The headers of a listener response with the relay's security headers set over them."""
     return {**headers, **SECURITY_HEADERS}

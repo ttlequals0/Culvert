@@ -225,11 +225,12 @@ def test_relay_only_frames_from_the_app_are_ignored() -> None:
 
 ANSWERS = ROOT / "contract" / "protocol.md"
 # Each row of the "Listener responses" table, with the fixture and the test that cover it.
+SMOKE_FILES = ("smoke_worker", "smoke_operations")
 LISTENER_ROWS = {
     "Token never registered": ("listener_unknown_token", "check_worker_answers"),
     "Token tombstoned": ("listener_expired", "check_offline_and_tombstone"),
     "Registered, socket down": ("listener_offline", "check_offline_and_tombstone"),
-    "Banned, over a limit": ("listener_limited", "check_stream_cap"),
+    "Banned, over a daily limit": ("listener_limited", "check_over_limit"),
     "No `res` within 30 seconds": ("listener_timeout", "check_relay"),
     "App sent `err` before `res`": ("origin_error", "check_relay"),
     "Method other than GET or HEAD": ("listener_method", "check_worker_answers"),
@@ -250,7 +251,7 @@ def listener_table_rows() -> list[str]:
 def test_every_listener_answer_row_has_a_fixture_and_a_smoke_check() -> None:
     rows = listener_table_rows()
     assert len(rows) == len(LISTENER_ROWS)
-    smoke = (ROOT / "scripts" / "smoke_worker.py").read_text()
+    smoke = "".join((ROOT / "scripts" / f"{name}.py").read_text() for name in SMOKE_FILES)
     for row in rows:
         key = next(k for k in LISTENER_ROWS if row.startswith(k))
         fixture, check = LISTENER_ROWS[key]

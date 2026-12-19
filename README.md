@@ -17,13 +17,15 @@ address with no open ports and no tunnel. The instance dials out to the relay,
 and the relay passes podcast app requests down that connection. It stores no
 content.
 
-**Status: the relay is built through the wire protocol and not deployed.** The Worker, the Durable Object
+**Status: the relay is built through the operations layer and not deployed.** The Worker, the Durable Object
 and a local smoke test exist, and nothing runs on Cloudflare yet. A GET and HEAD, ranges and
 conditional requests relay end to end against a stand-in instance on a local dev server. The stream cap,
-the flow-control window, the stall timeout for listeners that stop reading, secret rotation, keepalive
-by control-frame ping and the 4001 and 4003 closes are built and tested. Bans, daily limits, idle
-expiry (so close codes 4002 and 4004), the D1 self-heal and the admin API are not built yet. The relay
-never sends close code 1001: a redeploy drops the socket with no close frame.
+the flow-control window, the stall timeout, secret rotation, keepalive by control-frame ping and the 4001
+and 4003 closes are built and tested. So are the operations: daily request and byte limits with per-instance
+overrides (close code 4002), bans by token or network and a registration limit per network. Idle expiry with
+a tombstone (4004), the D1 mirror with its self-heal, the hourly usage flush, the admin API and operator
+webhooks are built too. The daily limit numbers are provisional until the load test. The relay never sends close code 1001:
+a redeploy drops the socket with no close frame.
 The design is in [docs/design.md](docs/design.md) and the order of work, for
 both this repo and MinusPod, is in [docs/build-plan.md](docs/build-plan.md).
 
@@ -51,8 +53,9 @@ To report a feed served through the relay, use the [takedown request form](https
 |---|---|
 | `assets/` | Logo and icon, light and dark, as SVG and PNG |
 | `backend/entry.py` | The Worker and the Durable Object: the only file that imports the Workers runtime |
-| `backend/app/` | Plain Python the Worker runs: routing, frames, stream state, identity, D1 access |
-| `contract/` | The frame specification, OpenAPI document and fixtures, with their own version |
+| `backend/app/` | Plain Python the Worker runs: routing, frames, stream state, identity, D1 access, limits, the alarm scheduler, webhooks |
+| `backend/app/api/admin/` | The admin routes on FastAPI, imported only when an admin request arrives |
+| `contract/` | The frame specification, OpenAPI document and fixtures, with their own version, and the generated `admin-openapi.json` |
 | `docs/` | Design, build plan, privacy and acceptable use |
 | `migrations/` | D1 migrations, and how a deploy applies them |
 | `scripts/` | CI checks, the local Worker smoke test, the deploy helpers and the zone setup |
@@ -77,10 +80,15 @@ and a local D1:
 uv run python scripts/smoke_worker.py
 ```
 
-It applies the migration to a local database, starts `pywrangler dev`, checks the routes
-and relays a 16 MiB body byte for byte, then stops the server. Use `--size-mib` for a
+It applies the migrations to a local database, starts `pywrangler dev`, checks the routes
+and relays a 16 MiB body byte for byte, then stops the server. It then starts the Worker again
+with low limits and short alarm intervals to check limits, bans through the admin API, expiry,
+self-heal and webhooks, and twice more for an unconfigured production relay and the kill switch.
+The whole run takes about three minutes. Use `--size-mib` for a
 different size. It needs network access to fetch wrangler on first use and never contacts
 Cloudflare's API. Wrangler comes from `uv run pywrangler`, never from `npm install`.
+
+`uv run python scripts/generate_openapi.py` rewrites `contract/admin-openapi.json` from the admin app.
 
 `scripts/zone_setup.py` sets the zone's cache rule and Always Use HTTPS through the Cloudflare
 API, and deploys go through the `deploy` job on main. See [migrations/README.md](migrations/README.md).

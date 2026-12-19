@@ -1,0 +1,294 @@
+"""The admin routes, called as ASGI with a real database and a recording signal."""
+
+import json
+from typing import Any
+
+import pytest
+from ops import TOKEN_HASH, Ops, run
+from rig import SECRET, TOKEN
+
+from app.api.admin.app import app
+from app.config import Secrets, Settings
+from app.core import bans, instances
+from app.core.bans import BanKind
+from app.core.identity import sha256_hex
+from app.services.admin import AdminContext
+from app.utils.security import ip_hash
+
+ADMIN = "admin-token-for-tests-0123456789-abcdef"
+IP_SECRET = "ip-secret-for-tests-0123456789-abcdef"
+AUTH = {"authorization": f"Bearer {ADMIN}"}
+FEED = f"https://culvert.minuspod.app/r/{TOKEN}/0123456789abcdef"
+KEY = "feedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0de"
+
+
+class Signals:
+    def __init__(self, fail: bool = False) -> None:
+        self.sent: list[str] = []
+        self.fail = fail
+
+    async def __call__(self, token_hash: str) -> bool:
+        if self.fail:
+            raise RuntimeError("object unreachable")
+        self.sent.append(token_hash)
+        return True
+
+
+async def call(
+    ops: Ops,
+    method: str,
+    path: str,
+    body: Any = None,
+    headers: dict[str, str] | None = None,
+    signal: Signals | None = None,
+    settings: Settings | None = None,
+) -> tuple[int, Any]:
+    context = AdminContext(
+        db=ops.db,
+        settings=settings or ops.settings,
+        secrets=Secrets(admin_token=ADMIN, ip_hash_secret=IP_SECRET),
+        signal=signal or Signals(),
+        now=ops.now,
+    )
+    raw = b"" if body is None else json.dumps(body).encode()
+    sent = {"content-type": "application/json", **(AUTH if headers is None else headers)}
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "https",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "headers": [(k.encode(), v.encode()) for k, v in sent.items()],
+        "env": context,
+    }
+    chunks: list[bytes] = []
+    status = 0
+    pending = [{"type": "http.request", "body": raw, "more_body": False}]
+
+    async def receive() -> dict[str, Any]:
+        return pending.pop(0) if pending else {"type": "http.disconnect"}
+
+    async def send(message: dict[str, Any]) -> None:
+        nonlocal status
+        if message["type"] == "http.response.start":
+            status = message["status"]
+        else:
+            chunks.append(message.get("body", b""))
+
+    await app(scope, receive, send)
+    return status, json.loads(b"".join(chunks) or "null")
+
+
+async def registered(ops: Ops) -> None:
+    await ops.connect(ops.core())
+
+
+def test_every_route_needs_the_token() -> None:
+    ops = Ops()
+
+    async def work() -> None:
+        for method, path in [
+            ("GET", "/admin/v1/limits"),
+            ("GET", "/admin/v1/health"),
+            ("GET", "/admin/v1/metrics"),
+            ("GET", "/admin/v1/bans"),
+            ("POST", f"/admin/v1/bans/tokens/{TOKEN_HASH}"),
+            ("POST", "/admin/v1/bans/from-url"),
+        ]:
+            for headers in ({}, {"authorization": "Bearer wrong"}, {"authorization": ADMIN}):
+                status, body = await call(ops, method, path, {}, headers)
+                assert (status, body) == (401, {"error": "unauthorized"}), (method, path)
+
+    run(ops, work)
+
+
+def test_ban_from_a_url_stores_only_the_hash() -> None:
+    ops = Ops()
+
+    async def work() -> None:
+        await registered(ops)
+        signal = Signals()
+        for url in (
+            f"{FEED}?key={KEY}",
+            FEED,
+            f"/r/{TOKEN}/episodes/x/y.mp3?key={KEY}",
+            f"{FEED}?",
+        ):
+            await bans.remove(ops.db, BanKind.TOKEN, TOKEN_HASH)
+            status, body = await call(
+                ops,
+                "POST",
+                "/admin/v1/bans/from-url",
+                {"url": url, "reason": "takedown"},
+                signal=signal,
+            )
+            assert status == 200, url
+            assert body == {"kind": "token", "hash": TOKEN_HASH, "banned": True, "notified": 1}
+        rows = await ops.rows("SELECT * FROM bans")
+        assert rows == [
+            {"kind": "token", "hash": TOKEN_HASH, "reason": "takedown", "banned_day": ops.today}
+        ]
+        row = await instances.lookup(ops.db, TOKEN_HASH)
+        assert row is not None and row.banned
+        assert signal.sent[-1] == TOKEN_HASH
+        dump = ops.dump()
+        assert TOKEN not in dump and KEY not in dump and "0123456789abcdef" not in dump
+
+    run(ops, work)
+
+
+def test_a_url_without_a_token_is_refused_and_not_echoed() -> None:
+    ops = Ops()
+
+    async def work() -> None:
+        bad = "https://culvert.minuspod.app/r/not-a-token/x?key=secret-looking-value"
+        status, body = await call(ops, "POST", "/admin/v1/bans/from-url", {"url": bad})
+        assert (status, body) == (422, {"error": "no_token_in_url"})
+        status, body = await call(ops, "POST", "/admin/v1/bans/from-url", {"nope": bad})
+        assert (status, body) == (422, {"error": "invalid_request"})
+        assert "secret-looking-value" not in json.dumps(body)
+        assert await ops.rows("SELECT * FROM bans") == []
+
+    run(ops, work)
+
+
+@pytest.mark.parametrize("reason", [f"see {FEED}", "a" * 40, "x" * 201, ""])
+def test_a_reason_cannot_carry_an_address_or_a_long_value(reason: str) -> None:
+    ops = Ops()
+
+    async def work() -> None:
+        status, _ = await call(
+            ops, "POST", "/admin/v1/bans/from-url", {"url": FEED, "reason": reason}
+        )
+        assert status == 422
+        assert await ops.rows("SELECT * FROM bans") == []
+
+    run(ops, work)
+
+
+def test_ban_and_unban_by_token_hash_reach_the_object() -> None:
+    ops = Ops()
+
+    async def work() -> None:
+        await registered(ops)
+        signal = Signals()
+        path = f"/admin/v1/bans/tokens/{TOKEN_HASH}"
+        status, body = await call(ops, "POST", path, {"reason": "abuse"}, signal=signal)
+        assert (status, body["banned"], body["notified"]) == (200, True, 1)
+        _, listing = await call(ops, "GET", "/admin/v1/bans")
+        assert listing["bans"][0]["reason"] == "abuse"
+        status, body = await call(ops, "DELETE", path, signal=signal)
+        assert (status, body["banned"]) == (200, False)
+        assert signal.sent == [TOKEN_HASH, TOKEN_HASH]
+        assert (await call(ops, "DELETE", path))[0] == 404
+        row = await instances.lookup(ops.db, TOKEN_HASH)
+        assert row is not None and not row.banned
+
+    run(ops, work)
+
+
+def test_a_ban_holds_when_the_object_cannot_be_reached() -> None:
+    ops = Ops()
+
+    async def work() -> None:
+        await registered(ops)
+        status, body = await call(
+            ops, "POST", f"/admin/v1/bans/tokens/{TOKEN_HASH}", {}, signal=Signals(fail=True)
+        )
+        assert (status, body["notified"]) == (200, 0)
+        row = await instances.lookup(ops.db, TOKEN_HASH)
+        assert row is not None and row.banned  # the Worker already answers 429
+
+    run(ops, work)
+
+
+def test_a_network_ban_signals_the_instances_last_seen_there() -> None:
+    ops = Ops(Settings(), Secrets(ip_hash_secret=IP_SECRET))
+
+    async def work() -> None:
+        await ops.connect(ops.core(), ip="203.0.113.7")
+        network = ip_hash("203.0.113.7", IP_SECRET)
+        assert network is not None
+        signal = Signals()
+        status, body = await call(
+            ops, "POST", f"/admin/v1/bans/networks/{network}", {"reason": "abuse"}, signal=signal
+        )
+        assert (status, body["notified"], signal.sent) == (200, 1, [TOKEN_HASH])
+        assert (await call(ops, "DELETE", f"/admin/v1/bans/networks/{network}"))[0] == 200
+
+    run(ops, work)
+
+
+def test_limits_overrides_are_stored_and_signalled() -> None:
+    ops = Ops()
+
+    async def work() -> None:
+        await registered(ops)
+        signal = Signals()
+        path = f"/admin/v1/instances/{TOKEN_HASH}"
+        body = {"streams": 4, "dailyRequests": 10, "dailyBytes": None}
+        status, answer = await call(ops, "PUT", path + "/limits", body, signal=signal)
+        assert (status, answer["notified"]) == (200, True)
+        _, view = await call(ops, "GET", path)
+        assert view["overrides"] == {"streams": 4, "dailyRequests": 10, "dailyBytes": None}
+        assert view["effective"]["dailyBytes"] == ops.settings.quotas.daily_bytes
+        assert (await call(ops, "PUT", path + "/limits", {"streams": 0}))[0] == 422
+        missing = "0" * 64
+        assert (await call(ops, "PUT", f"/admin/v1/instances/{missing}/limits", {}))[0] == 404
+        assert (await call(ops, "GET", f"/admin/v1/instances/{missing}"))[0] == 404
+
+    run(ops, work)
+
+
+def test_the_global_limits_show_the_kill_switch() -> None:
+    ops = Ops()
+
+    async def work() -> None:
+        status, body = await call(ops, "GET", "/admin/v1/limits")
+        assert status == 200 and body["killSwitch"] is False and body["provisional"] is True
+        assert (await call(ops, "PUT", "/admin/v1/limits", {}))[0] == 405
+
+    run(ops, work)
+
+
+def test_health_and_metrics_read_the_flushed_usage() -> None:
+    ops = Ops()
+
+    async def work() -> None:
+        await ops.db.execute(
+            "INSERT INTO usage VALUES (?, ?, 40, 5000000, 3600, 2)", [TOKEN_HASH, ops.today]
+        )
+        await ops.db.execute(
+            "INSERT INTO relay_counters VALUES (?, 'error:offline', 10)", [ops.today]
+        )
+        _, health = await call(ops, "GET", "/admin/v1/health")
+        assert health["status"] == "ok" and health["errorsToday"] == {"offline": 10}
+        assert health["listenerRequestsToday"] == 50
+        assert health["errorPercentToday"] == {"offline": 20.0}
+        _, metrics = await call(ops, "GET", "/admin/v1/metrics")
+        caps = {c["cap"]: c for c in metrics["caps"]}
+        assert caps["durable_object_duration"]["used"] == 450.0  # 3600 s at 128 MB
+        assert caps["worker_requests"]["used"] == 40
+        assert metrics["instances"][0]["tokenHash"] == TOKEN_HASH
+        assert metrics["estimated"] is True
+
+    run(ops, work)
+
+
+def test_nothing_secret_is_in_any_response() -> None:
+    ops = Ops()
+
+    async def work() -> None:
+        await registered(ops)
+        seen = []
+        for path in ("/admin/v1/limits", "/admin/v1/health", "/admin/v1/metrics", "/admin/v1/bans"):
+            seen.append(json.dumps(await call(ops, "GET", path)))
+        seen.append(json.dumps(await call(ops, "GET", f"/admin/v1/instances/{TOKEN_HASH}")))
+        text = " ".join(seen)
+        for value in (ADMIN, IP_SECRET, TOKEN, SECRET, sha256_hex(SECRET)):
+            assert value not in text
+
+    run(ops, work)

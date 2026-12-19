@@ -1,8 +1,8 @@
-"""Pure helpers of scripts/smoke_worker.py."""
+"""Pure helpers of scripts/smoke_kit.py and smoke_worker.py."""
 
 import pytest
 
-import smoke_worker as sw
+import smoke_kit as sw
 from app.contract import CONTRACT_VERSION
 
 

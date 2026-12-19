@@ -8,6 +8,9 @@ from app.core.identity import is_hex64
 
 TOKEN_LEN = 64
 LISTENER_PREFIX = "/r/"
+ADMIN_PREFIX = "/admin/v1/"
+# Reaches an object only from the Worker's own code, never from a listener or an instance.
+CONTROL_PATH = "/control/refresh"
 
 
 class RouteKind(StrEnum):
@@ -15,6 +18,8 @@ class RouteKind(StrEnum):
     CONNECT = "connect"
     CONTRACT = "contract"
     HEALTH = "health"
+    ADMIN = "admin"
+    CONTROL = "control"
     NOT_FOUND = "not_found"
     METHOD_NOT_ALLOWED = "method_not_allowed"
 
@@ -39,6 +44,10 @@ def classify(method: str, path: str) -> Route:
         if method not in METHODS:
             return Route(RouteKind.METHOD_NOT_ALLOWED)
         return Route(RouteKind.LISTENER, token=token, rest=rest)
+    if path.startswith(ADMIN_PREFIX):
+        return Route(RouteKind.ADMIN)
+    if path == CONTROL_PATH and method == "POST":
+        return Route(RouteKind.CONTROL)
     if path == "/v1/connect" and method == "GET":
         return Route(RouteKind.CONNECT)
     if path == "/v1/contract" and method in METHODS:

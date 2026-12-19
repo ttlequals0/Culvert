@@ -10,5 +10,7 @@ echo "== black"
 uv run black --check backend tests scripts
 echo "== mypy"
 uv run mypy
+echo "== admin contract"
+uv run python scripts/generate_openapi.py --check
 echo "== pytest"
 uv run pytest

@@ -26,7 +26,18 @@ class_name = "Relay"
 tag = "v1"
 new_sqlite_classes = ["Relay"]
 
-# Limits and retention. The names match backend/app/config.py, whose defaults apply when a var is unset.
+# Hourly: drop old usage rows and send operator notices. The expression must match
+# HOURLY_CRON in backend/app/services/maintenance.py. The free plan allows 5 cron triggers per account.
+[triggers]
+crons = ["7 * * * *"]
+
+# Limits, retention, quotas and caps. The names match backend/app/config.py, whose defaults apply
+# when a var is unset. The quota defaults are provisional until the load test (design 5.5, OPEN 5b).
+#
+# Worker secrets, set with `wrangler secret put` and never written here:
+#   IP_HASH_SECRET  at least 32 characters; registration is refused outside development without it
+#   ADMIN_TOKEN     at least 32 characters; the /admin/v1 routes answer 404 without it
+#   WEBHOOK_URL, WEBHOOK_SECRET  optional; a relay with no URL sends no notices
 [vars]
 ENVIRONMENT = "production"
 MAX_STREAMS = 8
@@ -38,6 +49,20 @@ STALL_TIMEOUT_S = 60
 IDLE_EXPIRY_DAYS = 90
 USAGE_RETENTION_DAYS = 30
 # TOMBSTONE_RETENTION_DAYS is unset: tombstones are kept until removed by hand.
+DAILY_REQUESTS = 2000
+DAILY_BYTES = 2147483648
+REGISTRATIONS_PER_IP_DAY = 5
+# Set to true to refuse every listener request and connect with 429 until it is set back.
+KILL_SWITCH = false
+FLUSH_INTERVAL_S = 3600
+CHECK_INTERVAL_S = 86400
+# Daily free-plan caps the operator notices watch. A paid plan sets its own.
+CAP_DO_REQUESTS = 100000
+CAP_DO_GB_S = 13000
+CAP_D1_WRITES = 100000
+CAP_WORKER_REQUESTS = 100000
+CAP_WARN_PERCENT = 80
+REGISTRATION_SPIKE_PER_DAY = 50
 
 # Create the database with `uv run pywrangler d1 create culvert` and put the
 # ID it prints here.

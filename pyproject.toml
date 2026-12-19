@@ -5,7 +5,10 @@ description = "Pass-through feed relay for MinusPod"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "fastapi==0.165.0",
+    "opentelemetry-api==1.45.2",
+]
 
 [dependency-groups]
 dev = [

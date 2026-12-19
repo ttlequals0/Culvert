@@ -25,17 +25,20 @@ For each server, in its own Durable Object:
 
 - a hash of the address's token and a hash of the server's secret
 - whether the address is banned or expired
-- counters for the current window
+- a salted hash of the address the server last connected from, and any limit overrides
+- when the server was last connected, and counters for the current window
 
 In a D1 database, for the admin routes and to check that an address is registered:
 
 | Table | What it holds |
 |---|---|
 | `usage` | token hash, day, request count, bytes relayed, active seconds, peak concurrent streams |
-| `instances` | token hash, secret hash, registration day, last-connected day, a salted hash of the address the server last connected from, any limit overrides, whether the address has expired |
+| `instances` | token hash, secret hash, registration day, last-connected day, a salted hash of the address the server registered from, a salted hash of the address it last connected from, any limit overrides, whether the address is banned, whether it has expired and the day it did |
 | `bans` | a token hash or an IP hash, a reason, a date |
 
 The IP hash is salted, and an IPv6 address is cut to its /48 before hashing.
+
+D1 also holds a small table of totals for the whole relay, such as how many requests failed with each kind of error on a day and how many operator notices were sent in an hour. None of it refers to a server.
 
 ## What the relay never stores
 

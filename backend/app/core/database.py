@@ -6,6 +6,7 @@ from typing import Any, Protocol
 
 Row = dict[str, Any]
 Params = Sequence[Any]
+Statement = tuple[str, Params]
 
 
 class Database(Protocol):
@@ -13,7 +14,13 @@ class Database(Protocol):
 
     async def fetch_one(self, sql: str, params: Params = ()) -> Row | None: ...
 
+    async def fetch_all(self, sql: str, params: Params = ()) -> list[Row]: ...
+
     async def execute(self, sql: str, params: Params = ()) -> None: ...
+
+    async def batch(self, statements: Sequence[Statement]) -> None:
+        """Run the statements in order as one transaction: all take effect or none do."""
+        ...
 
 
 def _to_py(value: Any) -> Any:
@@ -36,8 +43,16 @@ class D1Database:
         found = _to_py(await self._statement(sql, params).first())
         return None if found is None else dict(found)
 
+    async def fetch_all(self, sql: str, params: Params = ()) -> list[Row]:
+        found = _to_py(await self._statement(sql, params).all())
+        return [dict(row) for row in _to_py(found["results"])]
+
     async def execute(self, sql: str, params: Params = ()) -> None:
         await self._statement(sql, params).run()
+
+    async def batch(self, statements: Sequence[Statement]) -> None:
+        """One `db.batch` call: a single round trip and one transaction."""
+        await self._binding.batch([self._statement(sql, params) for sql, params in statements])
 
 
 class SqliteDatabase:
@@ -51,11 +66,28 @@ class SqliteDatabase:
     async def fetch_one(self, sql: str, params: Params = ()) -> Row | None:
         self.queries += 1
         row = self._connection.execute(sql, tuple(params)).fetchone()
+        self._connection.commit()
         return None if row is None else dict(row)
+
+    async def fetch_all(self, sql: str, params: Params = ()) -> list[Row]:
+        self.queries += 1
+        rows = self._connection.execute(sql, tuple(params)).fetchall()
+        self._connection.commit()
+        return [dict(row) for row in rows]
 
     async def execute(self, sql: str, params: Params = ()) -> None:
         self.queries += 1
         self._connection.execute(sql, tuple(params))
+        self._connection.commit()
+
+    async def batch(self, statements: Sequence[Statement]) -> None:
+        self.queries += 1
+        try:
+            for sql, params in statements:
+                self._connection.execute(sql, tuple(params))
+        except BaseException:
+            self._connection.rollback()
+            raise
         self._connection.commit()
 
     def close(self) -> None:

@@ -4,7 +4,17 @@ from pathlib import Path
 import pytest
 
 from app.api.contract import contract_payload
-from app.config import DEFAULT_LIMITS, DEFAULT_RETENTION, Settings, settings_from_vars
+from app.config import (
+    DEFAULT_CAPS,
+    DEFAULT_LIMITS,
+    DEFAULT_QUOTAS,
+    DEFAULT_RETENTION,
+    DEFAULT_TIMING,
+    Secrets,
+    Settings,
+    secrets_from_vars,
+    settings_from_vars,
+)
 from app.contract import CONTRACT_VERSION
 from app.version import __version__
 
@@ -70,3 +80,39 @@ def test_wrangler_vars_equal_the_defaults() -> None:
     from_toml = settings_from_vars(vars_.get)
     assert from_toml.limits == DEFAULT_LIMITS
     assert from_toml.retention == DEFAULT_RETENTION
+    assert from_toml.quotas == DEFAULT_QUOTAS
+    assert from_toml.timing == DEFAULT_TIMING
+    assert from_toml.caps == DEFAULT_CAPS
+
+
+def test_quota_timing_and_cap_vars_override_the_defaults() -> None:
+    values = {
+        "DAILY_REQUESTS": "10",
+        "DAILY_BYTES": 2048,
+        "REGISTRATIONS_PER_IP_DAY": "1",
+        "KILL_SWITCH": "TRUE",
+        "FLUSH_INTERVAL_S": "5",
+        "CHECK_INTERVAL_S": 7,
+        "CAP_D1_WRITES": "50",
+        "CAP_WARN_PERCENT": "90",
+        "IDLE_EXPIRY_SECONDS": "12",
+    }
+    settings = settings_from_vars(values.get)
+    assert (settings.quotas.daily_requests, settings.quotas.daily_bytes) == (10, 2048)
+    assert settings.quotas.registrations_per_ip_day == 1 and settings.quotas.kill_switch
+    assert (settings.timing.flush_interval_s, settings.timing.check_interval_s) == (5, 7)
+    assert (settings.caps.d1_writes, settings.caps.warn_percent) == (50, 90)
+    assert settings.retention.idle_expiry_s == 12
+    assert DEFAULT_RETENTION.idle_expiry_s == 90 * 86400
+
+
+@pytest.mark.parametrize("value", [None, "", "false", "0", "no", "maybe", False])
+def test_the_kill_switch_is_off_unless_set_to_a_true_word(value: object) -> None:
+    assert not settings_from_vars({"KILL_SWITCH": value}.get).quotas.kill_switch
+
+
+def test_secrets_are_read_from_vars_and_never_shown() -> None:
+    secrets = secrets_from_vars({"ADMIN_TOKEN": "a-token", "WEBHOOK_URL": ""}.get)
+    assert secrets.admin_token == "a-token" and secrets.webhook_url is None
+    assert "a-token" not in repr(secrets)
+    assert secrets_from_vars(lambda name: None) == Secrets()

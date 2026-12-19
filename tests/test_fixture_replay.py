@@ -4,13 +4,15 @@ import asyncio
 import base64
 import json
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from app.config import DEFAULT_LIMITS
-from app.core import instances
+from app.config import DEFAULT_LIMITS, DEFAULT_TIMING
+from app.core import bans, instances
+from app.core.bans import BanKind
 from app.core.database import Database, Params, Row
 from app.core.identity import sha256_hex
 from relay_harness import Harness
@@ -24,17 +26,13 @@ SECRET = "0f1e2d3c" * 8
 # Fixtures the relay does not implement, each with the reason.
 SKIPPED = {
     "close_restart": "a Worker cannot send 1001; a restart drops the socket with no close frame",
-    "connect_limited": "bans and limits, phase 6",
-    "listener_limited": "bans and limits, phase 6",
-    "close_limited": "bans and limits, phase 6",
-    "close_expired": "idle expiry, phase 6",
 }
 
 # Fixtures that run with the small limits their `ready` frame states.
 SMALL_WINDOW = {"window", "err_window_exceeded"}
 
 # State the relay holds before the transcript starts, for fixtures that do not create it.
-REGISTERED = {"connect_known", "connect_bad_secret", "listener_offline"}
+REGISTERED = {"connect_known", "connect_bad_secret", "listener_offline", "listener_limited"}
 TOMBSTONED = {"connect_expired", "listener_expired"}
 
 
@@ -48,15 +46,40 @@ def load(name: str) -> Doc:
     return doc
 
 
+# The fixtures state Retry-After as the seconds left in the UTC day at this local time.
+RETRY_AFTER_CLOCK = {
+    "connect_limited": datetime(2026, 12, 19, 23, 0, tzinfo=UTC).timestamp(),
+    "listener_limited": datetime(2026, 12, 19, 23, 59, tzinfo=UTC).timestamp(),
+}
+
+
 async def prepare(harness: Harness, name: str) -> None:
     await harness.setup()
+    harness.now = RETRY_AFTER_CLOCK.get(name, harness.now)
     token_hash = sha256_hex(TOKEN)
+    if name == "connect_limited":
+        await bans.add(harness.db, BanKind.TOKEN, token_hash, "test", "2026-12-19")
     if name in REGISTERED:
         await instances.register(harness.db, token_hash, sha256_hex(SECRET), "2026-12-01")
         harness.core_for(token_hash)
+    if name == "listener_limited":
+        await instances.set_banned(harness.db, token_hash, True)
     if name in TOMBSTONED:
         await instances.register(harness.db, token_hash, sha256_hex(SECRET), "2026-12-01")
         await harness.db.execute("UPDATE instances SET tombstone = 1")
+
+
+async def trigger(harness: Harness, name: str) -> None:
+    """Cause the relay-side event a fixture's last step describes, when no frame does."""
+    token_hash = sha256_hex(TOKEN)
+    core = harness.cores[token_hash]
+    if name == "close_limited":
+        await bans.add(harness.db, BanKind.TOKEN, token_hash, "test", "2026-12-19")
+        harness.apply(token_hash, await core.refresh(True), None)
+    elif name == "close_expired":
+        await harness.db.execute("UPDATE instances SET tombstone = 1")
+        harness.now += DEFAULT_TIMING.check_interval_s + 1
+        harness.apply(token_hash, await core.on_alarm(True), None)
 
 
 def expect_event(harness: Harness, kind: str) -> tuple[Any, ...]:
@@ -74,6 +97,12 @@ class RejectingRotation:
 
     async def fetch_one(self, sql: str, params: Params = ()) -> Row | None:
         return await self._inner.fetch_one(sql, params)
+
+    async def fetch_all(self, sql: str, params: Params = ()) -> list[Row]:
+        return await self._inner.fetch_all(sql, params)
+
+    async def batch(self, statements: Any) -> None:
+        await self._inner.batch(statements)
 
     async def execute(self, sql: str, params: Params = ()) -> None:
         if "SET secret_hash" in sql:
@@ -143,6 +172,8 @@ async def replay(name: str) -> None:
             core = harness.cores[token_hash]
             harness.apply(token_hash, core.on_listener_gone(core.epoch, step["stream"]), None)
         elif kind == "close" and actor == "relay":
+            if not harness.events:
+                await trigger(harness, name)
             _, got_conn, code = expect_event(harness, "close")
             assert (got_conn, code) == (conn, step["code"]), where
         elif kind == "close":
