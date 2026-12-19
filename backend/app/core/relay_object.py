@@ -409,7 +409,10 @@ class RelayCore:
         stream = self._streams.get(stream_id) if isinstance(stream_id, int) else None
         if stream is None:
             return []
-        action = self._finish_failed(stream, str(frame["code"]))
+        # An unknown code is the app's own text, so it never reaches a log line.
+        code = frame["code"]
+        known = code if code in {c.value for c in ErrorCode} else "app_error"
+        action = self._finish_failed(stream, known)
         self._streams.close(stream.id)
         return [action]
 

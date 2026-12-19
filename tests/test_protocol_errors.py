@@ -90,7 +90,8 @@ def test_an_app_err_with_an_id_ends_that_stream_whatever_the_code(code: str) -> 
     assert core.on_text(frame(type="err", code=code, id=before)) == [
         Fail(before, failures.ORIGIN_ERROR)
     ]
-    assert core.on_text(frame(type="err", code=code, id=after)) == [Abort(after, 200, 6, code)]
+    logged = code if code in {c.value for c in ErrorCode} else "app_error"
+    assert core.on_text(frame(type="err", code=code, id=after)) == [Abort(after, 200, 6, logged)]
     assert len(core._streams) == 0
 
 
