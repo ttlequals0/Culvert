@@ -1,0 +1,72 @@
+name: Takedown request
+description: Report a feed served through the Culvert relay at culvert.minuspod.app.
+title: "Takedown: "
+labels: ["takedown"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Culvert is a relay. It passes requests through to someone's own MinusPod server and stores no audio, feeds or show names. It cannot remove or inspect content. What the maintainer can do on a valid request is stop relaying for the reported server.
+
+        This issue is public. A feed address contains a private key after `?key=`. Remove `?key=` and everything after it before you paste an address here. Do not paste private information or personal contact details. If your request cannot be made in public, say so here without details and the maintainer will follow up.
+
+        If you run the MinusPod server in question, you can stop relaying yourself by turning Culvert off in its settings.
+  - type: textarea
+    id: feed_address
+    attributes:
+      label: Feed address
+      description: One address per line, starting with `https://culvert.minuspod.app/r/`. Remove `?key=` and everything after it.
+      placeholder: https://culvert.minuspod.app/r/...
+    validations:
+      required: true
+  - type: input
+    id: show
+    attributes:
+      label: Show
+      description: The podcast the address serves, if you know it. The relay itself does not know.
+    validations:
+      required: false
+  - type: input
+    id: where_found
+    attributes:
+      label: Where you found the address
+      description: For example, a public page or post that shared it. A link helps.
+    validations:
+      required: false
+  - type: dropdown
+    id: reason
+    attributes:
+      label: Reason
+      options:
+        - I own the rights to this content
+        - The address is being shared publicly
+        - The relay is being abused
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: relation
+    attributes:
+      label: Your relation to the content
+      options:
+        - Rights holder or their representative
+        - The operator of the MinusPod server
+        - Someone else
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Anything that helps the maintainer act on the request. Do not include private information.
+    validations:
+      required: false
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmation
+      options:
+        - label: I removed the key from every address above.
+          required: true
+        - label: The information in this request is accurate to the best of my knowledge.
+          required: true

@@ -28,6 +28,17 @@ both this repo and MinusPod, is in [docs/build-plan.md](docs/build-plan.md).
 - Caches nothing and keeps no feed copy. An offline instance answers 503.
 - Does not hide traffic from the relay operator. TLS terminates at Cloudflare, so the operator and Cloudflare can see relayed traffic in transit.
 
+## Documentation
+
+| Doc | What it covers |
+|---|---|
+| [Design](docs/design.md) | What is being built and why, and the alternatives that were not chosen |
+| [Build plan](docs/build-plan.md) | The order of work for this repo and MinusPod |
+| [Privacy and retention](docs/privacy.md) | What the relay can see, what it stores, for how long |
+| [Acceptable use](docs/acceptable-use.md) | What the relay is for, limits and bans, how a complaint is handled |
+
+To report a feed served through the relay, use the [takedown request form](https://github.com/ttlequals0/Culvert/issues/new?template=takedown-request.yml).
+
 ## Layout
 
 | Path | What it holds |
@@ -35,7 +46,7 @@ both this repo and MinusPod, is in [docs/build-plan.md](docs/build-plan.md).
 | `assets/` | Logo and icon, light and dark, as SVG and PNG |
 | `backend/app/` | The Worker's Python package |
 | `contract/` | The wire protocol and HTTP contract, with its own version |
-| `docs/` | Design and, later, operations and privacy |
+| `docs/` | Design, build plan, privacy and acceptable use |
 | `tests/` | Tests, run by `scripts/run_ci_checks.sh` |
 
 ## Development

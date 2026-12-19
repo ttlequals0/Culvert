@@ -117,7 +117,7 @@ On the MinusPod feature branch, started after the macOS app pull request (1232) 
 | C-6.9 | Operator webhooks: 80 percent of a daily cap, cap reached, registration spike, instance over its limit | `backend/app/services/notifications.py`, hourly trigger | Signed like MinusPod's and AdSieve's; silent when no URL is set; never delays a relayed request |
 | C-6.10 | Ban from a reported feed URL | `backend/app/api/admin/` | Only the token hash is stored |
 | C-6.11 | IP hash: salted, IPv6 cut to /48 | `backend/app/utils/` | Same rule as AdSieve |
-| C-6.12 | Takedown request form | `.github/ISSUE_TEMPLATE/takedown-request.yml` | Tells the reporter to remove the key before pasting a URL |
+| C-6.12 | Takedown request form. Written ahead of the build; check it against the admin route when C-6.10 exists. | `.github/ISSUE_TEMPLATE/takedown-request.yml` | Tells the reporter to remove the key before pasting a URL |
 
 ## Phase 7: app UI
 
@@ -145,10 +145,10 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 
 | ID | Task | Where |
 |---|---|---|
-| C-8.1 | Privacy statement with the four points | `docs/privacy.md` |
+| C-8.1 | Privacy statement with the four points. Written ahead of the build; check every claim against the code before beta. | `docs/privacy.md` |
 | C-8.2 | Operations: deploy, Cache Rule, vars, secrets, admin token | `docs/operations.md` |
 | C-8.3 | Development, admin API, status | `docs/` |
-| C-8.4 | Acceptable-use statement and how a complaint is handled | `docs/acceptable-use.md` |
+| C-8.4 | Acceptable-use statement and how a complaint is handled. Written ahead of the build. | `docs/acceptable-use.md` |
 | M-8.1 | New page | `docs/culvert.md` |
 | M-8.2 | Updates | `security-and-storage.md`, `feeds-and-usage.md`, `environment-variables.md`, `installation.md`, `feature-index.md`, `limitations.md` |
 | M-8.3 | Release notes: default-on feed keys as its own line | `CHANGELOG.md` |
