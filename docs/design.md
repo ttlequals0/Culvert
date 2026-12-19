@@ -71,6 +71,7 @@ https://culvert.minuspod.app/r/<route_token>/episodes/<slug_hash>/<episode_id>.m
 ```
 
 - `slug_hash` is `HMAC-SHA256(slug_key, slug)`, truncated to 16 hex characters. The show name does not appear in remote URLs.
+- The HMAC key is the slug key's 64-character hex string as ASCII bytes. The slug is UTF-8.
 - The hash is computed on request and never stored. Real slugs in the database do not change. The same slug key and slug always give the same hash.
 - The relay treats everything after the route token as opaque.
 - The slug hash keeps show names out of URLs, URL logs and vendor URL lists. The relay still passes the RSS itself, so it can see the show in transit.
@@ -111,13 +112,14 @@ Text frames, JSON:
 
 | Type | Direction | Fields |
 |---|---|---|
-| `ready` | relay to app | `protocol`, `maxStreams`, `windowBytes`, `chunkBytes`, `idleExpiryDays` |
+| `ready` | relay to app | `protocol`, `contract`, `maxStreams`, `windowBytes`, `chunkBytes`, `idleExpiryDays` |
 | `req` | relay to app | `id`, `method`, `path`, `query`, `headers`, `clientIp` |
 | `res` | app to relay | `id`, `status`, `headers` |
 | `end` | app to relay | `id` |
 | `ack` | relay to app | `id`, `bytes` |
 | `cancel` | relay to app | `id` |
 | `rotate` | app to relay | `secret` |
+| `rotated` | relay to app | none |
 | `err` | either | `id`, `code` |
 
 Binary frames: a 4-byte big-endian request ID, then the payload. Default chunk 256 KiB.
@@ -160,6 +162,8 @@ Workers WebSockets give no backpressure signal, so the protocol carries its own.
 | Instance banned or over a limit | 429, `Retry-After`, `X-Culvert: limited` |
 | No `res` within 30 s | 504, `X-Culvert: timeout` |
 | Socket drops mid-stream | Response aborted. The app resumes with `Range`. |
+| Method other than GET or HEAD | 405 |
+| App could not produce a response | 502, `X-Culvert: origin_error` |
 | Origin 503 (JIT, awaiting approval) | The origin's 503 and headers, no `X-Culvert` header |
 
 - An offline instance always answers 503. The relay keeps no feed copy.

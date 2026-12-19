@@ -13,6 +13,7 @@ has its own version, in `contract/README.md`.
 - Build plan in `docs/build-plan.md`.
 - Design plan in `docs/design.md`.
 - Defaults for limits, retention and identity lengths in `backend/app/config.py`, pinned by tests.
+- Contract 0.1.0 in `contract/`: frame specification, OpenAPI document and fixture transcripts, checked by tests.
 
 ### Changed
 

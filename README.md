@@ -45,7 +45,7 @@ To report a feed served through the relay, use the [takedown request form](https
 |---|---|
 | `assets/` | Logo and icon, light and dark, as SVG and PNG |
 | `backend/app/` | The Worker's Python package |
-| `contract/` | The wire protocol and HTTP contract, with its own version |
+| `contract/` | The frame specification, OpenAPI document and fixtures, with their own version |
 | `docs/` | Design, build plan, privacy and acceptable use |
 | `tests/` | Tests, run by `scripts/run_ci_checks.sh` |
 
