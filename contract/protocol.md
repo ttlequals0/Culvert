@@ -67,7 +67,7 @@ Relay to app, once, right after the upgrade. The limits in force.
 | `idleExpiryDays` | integer | yes | Days without a connect before the registration expires. |
 
 ```json
-{"type": "ready", "protocol": 1, "contract": "0.1.0", "maxStreams": 8, "windowBytes": 4194304, "chunkBytes": 262144, "idleExpiryDays": 90}
+{"type": "ready", "protocol": 1, "contract": "0.2.0", "maxStreams": 8, "windowBytes": 4194304, "chunkBytes": 262144, "idleExpiryDays": 90}
 ```
 
 ### `req`

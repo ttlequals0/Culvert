@@ -4,7 +4,7 @@ import re
 from enum import IntEnum, StrEnum
 from typing import Any
 
-CONTRACT_VERSION = "0.1.0"
+CONTRACT_VERSION = "0.2.0"
 # The operator routes have their own number. No MinusPod release calls them.
 ADMIN_CONTRACT_VERSION = "0.1.0"
 

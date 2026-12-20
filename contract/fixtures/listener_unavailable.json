@@ -1,6 +1,6 @@
 {
   "name": "listener_unavailable",
-  "contract": "0.1.0",
+  "contract": "0.2.0",
   "description": "The token lookup in the database failed: 503 with Retry-After 30 and no X-Culvert.",
   "steps": [
     {

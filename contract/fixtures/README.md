@@ -5,7 +5,7 @@ One JSON transcript per scenario, written by hand from [protocol.md](../protocol
 ## index.json
 
 ```json
-{"contract": "0.1.0", "fixtures": [{"name": "get_feed", "file": "get_feed.json", "description": "..."}]}
+{"contract": "0.2.0", "fixtures": [{"name": "get_feed", "file": "get_feed.json", "description": "..."}]}
 ```
 
 ## Transcript
@@ -13,7 +13,7 @@ One JSON transcript per scenario, written by hand from [protocol.md](../protocol
 ```json
 {
   "name": "get_feed",
-  "contract": "0.1.0",
+  "contract": "0.2.0",
   "description": "One line.",
   "steps": [ ... ]
 }

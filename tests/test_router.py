@@ -53,6 +53,7 @@ def test_fixed_routes() -> None:
     assert classify("GET", "/v1/contract").kind is RouteKind.CONTRACT
     assert classify("GET", "/v1/health").kind is RouteKind.HEALTH
     assert classify("HEAD", "/v1/health").kind is RouteKind.HEALTH
+    assert classify("GET", "/add").kind is RouteKind.ADD
     assert classify("POST", "/v1/connect") == NOT_FOUND
 
 

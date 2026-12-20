@@ -1,6 +1,6 @@
 {
   "name": "close_restart",
-  "contract": "0.1.0",
+  "contract": "0.2.0",
   "description": "The relay restarts: close 1001, and the app reconnects with backoff.",
   "steps": [
     {
@@ -27,7 +27,7 @@
       "frame": {
         "type": "ready",
         "protocol": 1,
-        "contract": "0.1.0",
+        "contract": "0.2.0",
         "maxStreams": 8,
         "windowBytes": 4194304,
         "chunkBytes": 262144,
@@ -65,7 +65,7 @@
       "frame": {
         "type": "ready",
         "protocol": 1,
-        "contract": "0.1.0",
+        "contract": "0.2.0",
         "maxStreams": 8,
         "windowBytes": 4194304,
         "chunkBytes": 262144,

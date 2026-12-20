@@ -46,6 +46,7 @@ LISTENER_AND_OBJECT_MODULES = [
     "app.api.listener",
     "app.api.health",
     "app.api.contract",
+    "app.api.add_page",
     "app.config",
     "app.contract",
     "app.core.relay_object",

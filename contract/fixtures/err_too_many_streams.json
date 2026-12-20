@@ -1,6 +1,6 @@
 {
   "name": "err_too_many_streams",
-  "contract": "0.1.0",
+  "contract": "0.2.0",
   "description": "The app has no free worker: err too_many_streams before any res gives the listener 502 origin_error.",
   "steps": [
     {
@@ -25,7 +25,7 @@
       "frame": {
         "type": "ready",
         "protocol": 1,
-        "contract": "0.1.0",
+        "contract": "0.2.0",
         "maxStreams": 8,
         "windowBytes": 4194304,
         "chunkBytes": 262144,

@@ -334,7 +334,13 @@ def test_openapi() -> None:
     assert doc["info"]["version"] == CONTRACT_VERSION
     assert [s["url"] for s in doc["servers"]] == ["https://culvert.minuspod.app"]
     paths = doc["paths"]
-    assert set(paths) == {"/v1/connect", "/r/{token}/{path}", "/v1/contract", "/v1/health"}
+    assert set(paths) == {
+        "/v1/connect",
+        "/r/{token}/{path}",
+        "/v1/contract",
+        "/v1/health",
+        "/add",
+    }
     assert set(paths["/r/{token}/{path}"]) == {"get", "head"}
     connect_statuses = set(paths["/v1/connect"]["get"]["responses"])
     assert {str(s) for s in UPGRADE_STATUSES} | {"308", "404", "500"} == connect_statuses

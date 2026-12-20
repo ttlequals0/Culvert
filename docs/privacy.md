@@ -48,6 +48,10 @@ D1 also holds a small table of totals for the whole relay, such as how many requ
 - show or episode identifiers
 - audio or feed content
 
+## The add page
+
+The page at `/add` is the same for everyone and is not tied to a server. The feed address is carried in the URL fragment, which the browser never sends to the relay, and the page's script removes the fragment from the history entry once it has read it. The Pocket Casts and AntennaPod buttons hand the address, which contains the feed key, to those services' websites, under their own privacy terms.
+
 ## Logs
 
 The Worker turns Cloudflare's per-request invocation logs and traces off, and a test pins that setting in `wrangler.toml`. Its own log lines hold an hour-rounded timestamp, the kind of route, the status, the byte count and an error class. They never hold a path, a query string, a token, a token hash, a listener IP address, a user agent or a range.

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Culvert relay",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "HTTP routes of the Culvert relay. The frames carried over the socket are specified in protocol.md."
   },
   "servers": [
@@ -1850,6 +1850,117 @@
         },
         "description": "Answered by the Worker, with no token. Keeps answering while the kill switch is on."
       }
+    },
+    "/add": {
+      "get": {
+        "operationId": "add",
+        "summary": "Add-this-feed page",
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "headers": {
+              "Content-Security-Policy": {
+                "description": "Allows only the page's own inline script and style, by SHA-256 hash, and nothing else: `default-src 'none'`, no framing, no base URL, no form posts.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "`no-referrer`.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-referrer"
+                  ]
+                }
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptions"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Robots-Tag": {
+                "description": "`noindex, nofollow`.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "noindex, nofollow"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "308": {
+            "$ref": "#/components/responses/HttpsRequired"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "description": "A static page, the same for every request. It carries no token and the query string is ignored. The address a phone app needs travels in the URL fragment, which a browser never sends, and the page's script reads it in the browser. Answered by the Worker before any D1 or Durable Object work, so it keeps answering while D1 is down or the kill switch is on."
+      },
+      "head": {
+        "operationId": "add_head",
+        "summary": "Add-this-feed page (HEAD)",
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "headers": {
+              "Content-Security-Policy": {
+                "description": "Allows only the page's own inline script and style, by SHA-256 hash, and nothing else: `default-src 'none'`, no framing, no base URL, no form posts.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "description": "`no-referrer`.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-referrer"
+                  ]
+                }
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptions"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Robots-Tag": {
+                "description": "`noindex, nofollow`.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "noindex, nofollow"
+                  ]
+                }
+              }
+            }
+          },
+          "308": {
+            "$ref": "#/components/responses/HttpsRequired"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "description": "A static page, the same for every request. It carries no token and the query string is ignored. The address a phone app needs travels in the URL fragment, which a browser never sends, and the page's script reads it in the browser. Answered by the Worker before any D1 or Durable Object work, so it keeps answering while D1 is down or the kill switch is on."
+      }
     }
   },
   "components": {
@@ -1868,7 +1979,7 @@
             "type": "string",
             "description": "The contract semantic version.",
             "examples": [
-              "0.1.0"
+              "0.2.0"
             ]
           },
           "protocol": {
@@ -2016,7 +2127,7 @@
         }
       },
       "NotFoundMethod": {
-        "description": "A method this path does not serve. Only GET (connect) or GET and HEAD (contract, health) are answered. Answered by the Worker, no body.",
+        "description": "A method this path does not serve. Only GET (connect) or GET and HEAD (add, contract, health) are answered. Answered by the Worker, no body.",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControlNoStore"

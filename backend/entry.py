@@ -26,6 +26,7 @@ from js import Response as JsResponse
 from pyodide.ffi import create_proxy, to_js  # type: ignore[import-not-found]
 from workers import DurableObject, Response, WorkerEntrypoint, fetch  # type: ignore[import-not-found]
 
+from app.api.add_page import ADD_HEADERS, ADD_HTML
 from app.api.contract import contract_payload
 from app.api.health import health_payload
 from app.api.listener import (
@@ -168,6 +169,9 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
                 return json_reply(health_payload(settings.environment))
             case RouteKind.CONTRACT:
                 return json_reply(contract_payload(settings))
+            case RouteKind.ADD:
+                log_event("add", 200, 0)
+                return Response(ADD_HTML, headers=ADD_HEADERS)
             case RouteKind.CONNECT if not settings.quotas.kill_switch:
                 return await self.connect(request, settings)
             case RouteKind.LISTENER if not settings.quotas.kill_switch:

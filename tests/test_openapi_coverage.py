@@ -12,6 +12,7 @@ SERVED = {
     RouteKind.CONNECT: "/v1/connect",
     RouteKind.CONTRACT: "/v1/contract",
     RouteKind.HEALTH: "/v1/health",
+    RouteKind.ADD: "/add",
 }
 UNDOCUMENTED = {
     RouteKind.ADMIN: "documented in admin-openapi.json",
@@ -53,7 +54,7 @@ def test_every_listener_and_public_method_is_documented() -> None:
     paths = load("openapi.json")["paths"]
     assert set(paths["/r/{token}/{path}"]) == {"get", "head"}
     assert set(paths["/v1/connect"]) == {"get"}
-    for path in ("/v1/contract", "/v1/health"):
+    for path in ("/add", "/v1/contract", "/v1/health"):
         assert set(paths[path]) == {"get", "head"}
 
 

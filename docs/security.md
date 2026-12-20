@@ -9,6 +9,7 @@ The trust model, what the relay and Cloudflare can see, and how secrets and stor
 - [Trust model](#trust-model)
 - [What can see traffic](#what-can-see-traffic)
 - [Secrets and hashes](#secrets-and-hashes)
+- [Add page](#add-page)
 - [Stores and which one wins](#stores-and-which-one-wins)
 - [Hardening](#hardening)
 - [Rules the code keeps](#rules-the-code-keeps)
@@ -34,6 +35,10 @@ The relay passes the listener's IP and user agent to MinusPod, which uses them f
 - Worker secrets are never part of settings, so a settings value cannot leak one. A secret under 32 characters counts as unset ([environment-variables.md](environment-variables.md#secrets)).
 - The admin token and signatures are compared in constant time.
 - The deploy token acts on one zone, but it can list the names of every zone on the account. Keep it in the `production` environment only.
+
+## Add page
+
+The script on `/add` handles the full feed address, including the feed key, in the browser. It accepts only an `https` address on the same relay host with a `/r/<token>/` path, and shows no buttons for anything else. After a valid read it removes the fragment from the address bar and the history entry. A strict Content-Security-Policy lets only the page's own script and style run, and the page makes no network request. The Pocket Casts and AntennaPod buttons hand the address to those services' websites.
 
 ## Stores and which one wins
 
