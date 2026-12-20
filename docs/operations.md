@@ -188,7 +188,7 @@ Set in `[vars]` in `wrangler.toml`. The names match `backend/app/config.py`, who
 | `WINDOW_BYTES` | 4194304 | 4194304 | No | Unacknowledged bytes allowed per stream. |
 | `ACK_EVERY_BYTES` | 1048576 | 1048576 | No | Drained bytes between `ack` frames. Must not exceed `WINDOW_BYTES`. |
 | `RESPONSE_HEAD_TIMEOUT_S` | 30 | 30 | No | Seconds to wait for the app's `res` before answering 504. |
-| `STALL_TIMEOUT_S` | 60 | 60 | No | Length in seconds of the window in which a listener must drain at least `MIN_DRAIN_BYTES` while bytes wait, or the stream is cancelled. Also how long an app may send nothing for a stream with nothing waiting before it is cancelled as `idle`. |
+| `STALL_TIMEOUT_S` | 60 | 60 | No | Length in seconds of the window in which a listener must drain at least `MIN_DRAIN_BYTES` while bytes wait, or the stream is cancelled. A stream whose app sends nothing for this long, with nothing waiting for the listener, is cancelled as `idle`. |
 | `MIN_DRAIN_BYTES` | 65536 | 65536 | No | Bytes a listener must drain per `STALL_TIMEOUT_S` window while bytes wait for it, or the remainder if less is left. Relay-internal, not reported to apps. |
 | `STREAM_MAX_SECONDS` | 21600 | 21600 | No | Longest a stream may live, in seconds (6 hours). An older stream is cancelled like a stalled one. Relay-internal, not reported to apps. |
 | `TEXT_FRAME_BYTES` | 65536 | 65536 | No | Largest text frame an app may send. A larger one is a `bad_frame` and closes the socket with 4003. |
