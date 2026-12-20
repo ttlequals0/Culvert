@@ -8,6 +8,8 @@ from app.contract import CONNECT_HEADERS
 from app.core import failures
 from app.core.identity import is_hex64
 
+MAX_PROTOCOL_DIGITS = 4
+
 
 @dataclass(frozen=True)
 class ConnectRequest:
@@ -23,7 +25,8 @@ def parse_connect(headers: Mapping[str, str]) -> ConnectRequest | failures.Answe
     token = values["x-culvert-token"]
     secret = values["x-culvert-secret"]
     protocol = values["x-culvert-protocol"]
-    if not (is_hex64(token) and is_hex64(secret) and protocol.isascii() and protocol.isdigit()):
+    numeric = protocol.isascii() and protocol.isdigit() and len(protocol) <= MAX_PROTOCOL_DIGITS
+    if not (is_hex64(token) and is_hex64(secret) and numeric):
         return failures.BAD_REQUEST
     if int(protocol) != PROTOCOL_VERSION:
         return failures.UNSUPPORTED_PROTOCOL

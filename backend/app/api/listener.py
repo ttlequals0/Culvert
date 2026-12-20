@@ -1,12 +1,20 @@
 """The Worker's decision for a listener request before any Durable Object is involved."""
 
 import time
+from urllib.parse import urlsplit
 
 from app.config import Settings
 from app.core import failures, instances
 from app.core.database import Database
 from app.core.identity import sha256_hex
 from app.services.limits import kill_switch_answer, limited_answer
+
+
+def insecure_redirect(url: str, settings: Settings) -> failures.Answer | None:
+    """The 308 owed to a plain http request in production, else None."""
+    if settings.production and not settings.allow_http and urlsplit(url).scheme == "http":
+        return failures.https_required(url)
+    return None
 
 
 async def resolve(

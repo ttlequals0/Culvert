@@ -72,7 +72,10 @@ async def deliver(
     body, headers = build(event, fields, now, secrets.webhook_secret)
     for _ in range(MAX_ATTEMPTS):
         try:
-            if await sender.post(secrets.webhook_url, body, headers) < 500:
+            status = await sender.post(secrets.webhook_url, body, headers)
+            if 300 <= status < 400:
+                return False  # a redirect would resend the signed body elsewhere
+            if status < 500:
                 return True
         except Exception:
             continue

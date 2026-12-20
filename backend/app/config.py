@@ -24,6 +24,9 @@ class Limits:
     ack_every_bytes: int = 1 * MIB
     response_head_timeout_s: int = 30
     stall_timeout_s: int = 60
+    text_frame_bytes: int = 64 * KIB
+    wasted_frames_per_socket: int = 200
+    rotations_per_socket: int = 5
 
     def __post_init__(self) -> None:
         if self.chunk_bytes > self.window_bytes:
@@ -97,10 +100,16 @@ class Settings:
     quotas: Quotas = DEFAULT_QUOTAS
     timing: Timing = DEFAULT_TIMING
     caps: Caps = DEFAULT_CAPS
+    # Lets a local run of the production settings use plain http. Never set in a deployment.
+    allow_http: bool = False
 
     @property
     def development(self) -> bool:
         return self.environment == "development"
+
+    @property
+    def production(self) -> bool:
+        return self.environment == "production"
 
 
 @dataclass(frozen=True)
@@ -124,6 +133,9 @@ LIMIT_VARS = {
     "ACK_EVERY_BYTES": "ack_every_bytes",
     "RESPONSE_HEAD_TIMEOUT_S": "response_head_timeout_s",
     "STALL_TIMEOUT_S": "stall_timeout_s",
+    "TEXT_FRAME_BYTES": "text_frame_bytes",
+    "WASTED_FRAMES_PER_SOCKET": "wasted_frames_per_socket",
+    "ROTATIONS_PER_SOCKET": "rotations_per_socket",
 }
 RETENTION_VARS = {
     "IDLE_EXPIRY_DAYS": "idle_expiry_days",
@@ -195,6 +207,7 @@ def settings_from_vars(get: Callable[[str], object]) -> Settings:
         ),
         timing=replace(DEFAULT_TIMING, **_picked(get, TIMING_VARS)),
         caps=replace(DEFAULT_CAPS, **_picked(get, CAP_VARS)),
+        allow_http=_flag_var(get("ALLOW_HTTP")),
     )
 
 

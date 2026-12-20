@@ -128,13 +128,14 @@ async def write_row(db: Database, row: Instance) -> None:
     """Write a whole row, replacing any that exists. Used to put back one that was lost.
 
     A healed row carries no `registered_ip_hash` (the object keeps only the last network), so it is
-    not counted toward the registration limit. An existing row keeps the one it has.
+    not counted toward the registration limit. An existing row keeps the one it has, and a
+    tombstoned row is never changed.
     """
     await db.execute(
         f"INSERT INTO instances ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (token_hash) DO UPDATE SET secret_hash = excluded.secret_hash, "
         "registered_day = excluded.registered_day, tombstone = excluded.tombstone, "
-        "tombstoned_day = excluded.tombstoned_day",
+        "tombstoned_day = excluded.tombstoned_day WHERE instances.tombstone = 0",
         [
             row.token_hash,
             row.secret_hash,

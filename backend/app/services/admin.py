@@ -82,7 +82,9 @@ async def _targets(ctx: AdminContext, kind: BanKind, value: str, banned: bool) -
     row = await instances.lookup(ctx.db, value)
     if row is None or row.tombstone:
         return []
-    await instances.set_banned(ctx.db, value, banned)
+    # A lifted token ban leaves the flag set while a network ban still covers the instance.
+    covered = banned or await bans.is_banned(ctx.db, value, row.last_ip_hash)
+    await instances.set_banned(ctx.db, value, covered)
     return [value]
 
 

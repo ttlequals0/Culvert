@@ -177,7 +177,7 @@ Relay to app. The new secret is stored. No fields beyond `type`. After it the re
 {"type": "rotated"}
 ```
 
-The relay answers `rotated` only after it has stored the new secret. If the secret is not 64 lowercase hex characters, or the relay cannot store it, it sends `err` with `rotate_failed` and no `id`. The old secret stays valid and the socket stays open. A `rotate` with no string `secret` is a `bad_frame`. Rotation changes nothing else: the token and every feed URL stay as they are.
+The relay answers `rotated` only after it has stored the new secret. If the secret is not 64 lowercase hex characters, or the relay cannot store it, it sends `err` with `rotate_failed` and no `id`. The old secret stays valid and the socket stays open. A `rotate` with no string `secret` is a `bad_frame`. A `rotate` that carries the secret already in use is answered `rotated` with nothing written, and a socket may rotate at most 5 times. Rotation changes nothing else: the token and every feed URL stay as they are.
 
 ### `err`
 
@@ -199,7 +199,7 @@ An `err` with an `id` ends that stream only. An `err` with no `id` from the rela
 
 | Code | Sent by | Meaning |
 |---|---|---|
-| `bad_frame` | relay | A frame is malformed: not JSON, not an object with a string `type`, a missing or mistyped field, a binary frame under 5 bytes or over `chunkBytes`. No `id`, so close 4003 follows. |
+| `bad_frame` | relay | A frame is malformed: not JSON, not an object with a string `type`, a missing or mistyped field, a text frame over 65536 bytes, a binary frame under 5 bytes or over `chunkBytes`. No `id`, so close 4003 follows. |
 | `unknown_id` | relay | The app sent a frame for an id that is not open. |
 | `too_many_streams` | app | The app has no free capacity for the `req`. Before `res`, the listener gets 502 with `X-Culvert: origin_error`. |
 | `window_exceeded` | relay | A binary frame would take the stream past `windowBytes` unacknowledged. The relay drops that frame and aborts the response. |

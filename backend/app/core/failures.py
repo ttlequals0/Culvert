@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit, urlunsplit
 
 from app.contract import XCulvert
 
@@ -32,6 +33,7 @@ def with_marker(status: int, marker: XCulvert, **extra: str) -> Answer:
 NOT_FOUND = Answer(404)
 METHOD_NOT_ALLOWED = Answer(405)
 BAD_REQUEST = Answer(400)
+INTERNAL_ERROR = Answer(500)
 EXPIRED = with_marker(410, XCulvert.EXPIRED)
 OFFLINE = with_marker(503, XCulvert.OFFLINE, retry_after=OFFLINE_RETRY_AFTER_S)
 TIMEOUT = with_marker(504, XCulvert.TIMEOUT)
@@ -48,9 +50,19 @@ DATABASE_RETRY_AFTER_S = "30"
 DATABASE_UNAVAILABLE = Answer(503, {"retry-after": DATABASE_RETRY_AFTER_S})
 
 
+def https_required(url: str) -> Answer:
+    """308 to the same URL over https."""
+    return Answer(308, {"location": urlunsplit(urlsplit(url)._replace(scheme="https"))})
+
+
 def limited_until(retry_after_s: int) -> Answer:
     """429 for a banned or over-limit instance. The wait runs to the next daily reset."""
     return with_marker(429, XCulvert.LIMITED, retry_after=str(retry_after_s))
+
+
+def answer_headers(answer: Answer) -> dict[str, str]:
+    """The headers to send with the relay's own answer: no cache may keep it."""
+    return {**answer.headers, "cache-control": "no-store"}
 
 
 def listener_headers(headers: Mapping[str, str]) -> dict[str, str]:
