@@ -45,6 +45,13 @@ def test_the_first_deploy_step_refuses_anything_but_main() -> None:
     assert first["run"] == 'test "$GITHUB_REF" = "refs/heads/main"'
 
 
+def test_the_migration_step_is_non_interactive_without_relying_on_ci_detection() -> None:
+    step = next(s for s in jobs()["deploy"]["steps"] if "migrations apply" in s.get("run", ""))
+    # --force (alias -y) skips wrangler's prompt; CI=true also makes any other prompt answer yes.
+    assert step["run"] == "uv run pywrangler d1 migrations apply culvert --remote --force"
+    assert step["env"]["CI"] == "true"
+
+
 def test_deploy_steps_run_in_order() -> None:
     steps = runs("deploy")
     order = [
