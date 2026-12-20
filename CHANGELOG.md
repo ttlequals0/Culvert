@@ -32,6 +32,7 @@ has its own version, in `contract/README.md`.
 ### Fixed
 
 - A `req` frame whose query held a `?` failed the relay's own frame check. The check now rejects only a query that starts with `?`.
+- A response the app had already encoded (`content-encoding`) was encoded a second time by the Worker. The Worker now passes the body and the header through as the app sent them. The app also receives the listener's own `accept-encoding` instead of the `br, gzip` value Cloudflare substitutes.
 
 ### Added
 

@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-What is built, how far it has been checked, what is measured and what is open. Server version 0.0.1, contract 0.1.0, admin contract 0.1.0.
+What is built, how far it has been checked, what is measured and what is open. Server version 0.0.2, contract 0.1.0, admin contract 0.1.0.
 
 Nothing is deployed. Nothing has run against Cloudflare. Every check below ran on the test suite or on a local `pywrangler dev` Worker (local workerd). The deployment waits on the maintainer's Cloudflare setup ([installation.md](installation.md)): the [D1](glossary.md#d1) database, the `production` environment and its secrets, the zone settings, the deploy switch and the Worker secrets. Task order is in [build-plan.md](build-plan.md).
 
@@ -94,7 +94,7 @@ Not measured: CPU per frame, wake latency, D1 lookup latency, one large episode 
 5. Check `/v1/health`, `/v1/contract` and the admin routes on the deployed hostname.
 6. Confirm in the dashboard that invocation logs and traces are off.
 
-Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps). The version in `backend/app/version.py` is `0.0.1`, and the deploy health check compares with it.
+Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps). The version in `backend/app/version.py` is `0.0.2`, and the deploy health check compares with it.
 
 ## Before the load test
 
