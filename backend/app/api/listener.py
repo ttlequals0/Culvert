@@ -1,6 +1,7 @@
 """The Worker's decision for a listener request before any Durable Object is involved."""
 
 import time
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from app.config import Settings
@@ -55,3 +56,18 @@ async def connect_refusal(db: Database, settings: Settings) -> failures.Answer |
     except Exception:
         return None  # fail open: a known instance may still reconnect during a database outage
     return kill_switch_answer(settings) if switched else None
+
+
+def client_accept_encoding(cf: object, header_value: object) -> str | None:
+    """The client's own accept-encoding. With `cf` present the edge rewrote the header, so only `cf` counts."""
+    if cf is not None:
+        value = getattr(cf, "clientAcceptEncoding", None)
+        return value if isinstance(value, str) and value else None
+    return header_value if isinstance(header_value, str) and header_value else None
+
+
+def forwarding_getter(
+    get: Callable[[str], object], accept_encoding: str | None
+) -> Callable[[str], object]:
+    """`get` with `accept-encoding` replaced by the client's own value, or none when it sent none."""
+    return lambda name: accept_encoding if name == "accept-encoding" else get(name)

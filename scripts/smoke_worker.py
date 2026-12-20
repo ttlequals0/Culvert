@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import gzip
 import hashlib
 import json
 import socket
@@ -21,6 +22,7 @@ from smoke_kit import (
     CLIENT_IP,
     CLIENTS,
     D1_NAME,
+    ENCODED_FEED,
     FORWARDED,
     HEAD_TIMEOUT_S,
     KEY,
@@ -126,6 +128,18 @@ async def check_relay(port: int, stand_in: StandIn, audio: bytes) -> dict[str, f
     expect("req clientIp", req["clientIp"], CLIENT_IP)
     if TOKEN in json.dumps(req):
         raise Failed("the req frame carries the route token")
+
+    status, headers, body = await request(
+        port, "GET", listener("/encoded"), {"accept-encoding": "gzip"}
+    )
+    expect("encoded status", (status, headers.get("content-encoding")), (200, "gzip"))
+    expect("encoded body gunzips once", gzip.decompress(body), ENCODED_FEED)
+    expect("encoded req", stand_in.requests[-1]["headers"].get("accept-encoding"), "gzip")
+
+    status, headers, body = await request(port, "GET", listener("/encoded"))
+    expect("plain feed", (status, headers.get("content-encoding"), body), (200, None, ENCODED_FEED))
+    # the http.client listener always sends identity when it sets nothing, and the app sees that
+    expect("plain req", stand_in.requests[-1]["headers"].get("accept-encoding"), "identity")
 
     started = time.monotonic()
     status, headers, body = await request(port, "GET", listener("/audio"))

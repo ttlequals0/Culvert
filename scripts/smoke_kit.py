@@ -1,6 +1,7 @@
 """Shared parts of the local Worker smoke tests: stand-in instance, requests and helpers."""
 
 import asyncio
+import gzip
 import hashlib
 import http.client
 import json
@@ -178,6 +179,11 @@ def partial_get(port: int, path: str) -> tuple[int, int, bool]:
         conn.close()
 
 
+ENCODED_FEED = (
+    b"<rss><channel>" + b"<item><title>Example episode</title></item>" * 200 + b"</channel></rss>"
+)
+
+
 def pattern(size: int) -> bytes:
     return hashlib.shake_256(b"culvert smoke").digest(size)
 
@@ -310,6 +316,13 @@ class StandIn:
                 await self.ws.send(json.dumps({"type": "end", "id": sid}))
             else:
                 await self.send_body(sid, audio)
+        elif path == "/encoded":
+            body, encoded = ENCODED_FEED, "gzip" in headers.get("accept-encoding", "")
+            if encoded:
+                body = gzip.compress(body, mtime=0)
+            res = {"content-type": "application/rss+xml", "content-length": str(len(body))}
+            await self.send_res(sid, 200, {**res, "content-encoding": "gzip"} if encoded else res)
+            await self.send_body(sid, body)
         elif path == "/unchanged":
             await self.send_res(sid, 304, {"etag": '"a1"', "cache-control": "max-age=300"})
             await self.ws.send(json.dumps({"type": "end", "id": sid}))

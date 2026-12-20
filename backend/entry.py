@@ -22,12 +22,19 @@ from js import (  # type: ignore[import-not-found]
     WebSocketPair,
 )
 from js import Request as JsRequest
+from js import Response as JsResponse
 from pyodide.ffi import create_proxy, to_js  # type: ignore[import-not-found]
 from workers import DurableObject, Response, WorkerEntrypoint, fetch  # type: ignore[import-not-found]
 
 from app.api.contract import contract_payload
 from app.api.health import health_payload
-from app.api.listener import connect_refusal, handoff_for, insecure_redirect
+from app.api.listener import (
+    client_accept_encoding,
+    connect_refusal,
+    forwarding_getter,
+    handoff_for,
+    insecure_redirect,
+)
 from app.api.router import Route, RouteKind, classify
 from app.config import Secrets, Settings, secrets_from_vars, settings_from_vars
 from app.contract import CONNECT_HEADERS
@@ -84,6 +91,14 @@ def refusal(answer: failures.Answer) -> Any:
 def reply(answer: failures.Answer) -> Any:
     headers = failures.listener_headers(failures.answer_headers(answer))
     return Response("", status=answer.status, headers=headers)
+
+
+def relayed(readable: Any, status: int, headers: dict[str, str]) -> Any:
+    """The app's response. An encoded body is passed as-is, or the runtime would encode it again."""
+    if "content-encoding" not in headers:
+        return Response(readable, status=status, headers=headers)
+    init = {"status": status, "headers": headers, "encodeBody": "manual"}
+    return Response(JsResponse.new(readable, to_js(init, dict_converter=Object.fromEntries)))
 
 
 def json_reply(payload: Any) -> Any:
@@ -326,11 +341,14 @@ class Relay(DurableObject):  # type: ignore[misc]
         if sock is not None:
             self.core.restore(int(attachment(sock).get("next_id", 1)))
         client_ip = request.headers.get("cf-connecting-ip") or ""
+        accept = client_accept_encoding(
+            getattr(request, "cf", None), request.headers.get("accept-encoding")
+        )
         opened = self.core.open_stream(
             request.method,
             route.rest,
             urlsplit(request.url).query,
-            request.headers.get,
+            forwarding_getter(request.headers.get, accept),
             client_ip,
             sock is not None,
         )
@@ -358,7 +376,7 @@ class Relay(DurableObject):  # type: ignore[misc]
             status, headers, readable = outcome
             if self.pending.is_live(item):
                 item.watch = asyncio.ensure_future(self.watch(item))
-            return Response(readable, status=status, headers=failures.listener_headers(headers))
+            return relayed(readable, status, failures.listener_headers(headers))
         except Exception:
             await self.release_failed(epoch, opened.id, item)
             raise

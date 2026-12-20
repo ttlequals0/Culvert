@@ -81,7 +81,7 @@ Relay to app. A listener request to answer.
 | `method` | string | yes | `GET` or `HEAD`. |
 | `path` | string | yes | Everything after `/r/<token>`, starting with `/`. Never contains the token. |
 | `query` | string | yes | The raw query string without `?`. May be empty. |
-| `headers` | object | yes | Lowercase names. Only `range`, `if-range`, `if-none-match`, `if-modified-since`, `user-agent`, `accept` and `accept-encoding`. |
+| `headers` | object | yes | Lowercase names. Only `range`, `if-range`, `if-none-match`, `if-modified-since`, `user-agent`, `accept` and `accept-encoding`. The `accept-encoding` value is the listener's own, not the one Cloudflare substitutes. |
 | `clientIp` | string | yes | The listener's IP address. |
 
 ```json
@@ -97,7 +97,7 @@ App to relay. The response head for a stream, sent once, before any body.
 | `type` | string | yes | `res` |
 | `id` | integer | yes | The stream id. |
 | `status` | integer | yes | The origin's status, passed through as sent. |
-| `headers` | object | yes | Lowercase names. Only `content-type`, `content-length`, `content-range`, `accept-ranges`, `content-encoding`, `etag`, `last-modified`, `cache-control`, `retry-after`, `location`, `content-disposition` and `referrer-policy`. The relay drops any other header. |
+| `headers` | object | yes | Lowercase names. Only `content-type`, `content-length`, `content-range`, `accept-ranges`, `content-encoding`, `etag`, `last-modified`, `cache-control`, `retry-after`, `location`, `content-disposition` and `referrer-policy`. The relay drops any other header. It passes the body and `content-encoding` through as the app encoded them. |
 
 ```json
 {"type": "res", "id": 1, "status": 200, "headers": {"content-type": "audio/mpeg", "content-length": "6"}}
