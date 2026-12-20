@@ -35,6 +35,7 @@ An unseen token registers on its first authenticated connect (trust on first use
 |---|---|---|
 | 1000 | app | Normal close, on disable or shutdown. |
 | 1001 | relay | Reserved for a relay that is going away. This relay never sends it: a Worker cannot send a close frame when it is redeployed, and a Durable Object that is evicted drops its sockets the same way, so the app sees a connection that ends with no close code. The app reconnects with exponential backoff and jitter on that, as it would on 1001. |
+| 1011 | relay | The relay failed while accepting the connection. The app reconnects with backoff. |
 | 4001 | relay | Replaced by a newer connection for the same token. |
 | 4002 | relay | Banned or over a limit. Sent when the instance passes its daily byte limit mid-stream, when its last open stream ends over the daily request limit, and when an operator bans it or lowers a limit it has already passed. A connect right after gets 429. |
 | 4003 | relay | Protocol error, sent after an `err` frame with no `id`. |

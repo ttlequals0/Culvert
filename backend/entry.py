@@ -307,12 +307,19 @@ class Relay(DurableObject):  # type: ignore[misc]
         previous = list(self.ctx.getWebSockets())
         client, server = WebSocketPair.new().object_values()
         self.ctx.acceptWebSocket(server)
-        attach(server, result.epoch, 1)
-        server.send(result.ready)
-        await self.run(result.actions, result.previous_epoch, previous=previous)
-        await self.arm()
-        log_event("connect", 101)
-        return Response(None, status=101, web_socket=client)
+        try:
+            attach(server, result.epoch, 1)
+            server.send(result.ready)
+            await self.run(result.actions, result.previous_epoch, previous=previous)
+            await self.arm()
+            log_event("connect", 101)
+            return Response(None, status=101, web_socket=client)
+        except Exception:
+            try:
+                server.close(1011, "internal error")
+            except Exception as exc:
+                log_event("connect", 500, 0, type(exc).__name__)
+            raise
 
     async def listen(self, request: Any, route: Route) -> Any:
         sock = self.current_socket()

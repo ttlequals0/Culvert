@@ -300,6 +300,18 @@ def test_a_listen_failure_after_open_stream_releases_the_stream_and_reraises() -
     assert "release_failed" in handler and "raise" in handler
 
 
+def test_an_accept_failure_after_accept_web_socket_closes_the_socket_and_reraises() -> None:
+    body = method("Relay", "accept").body
+    accepted = next(i for i, n in enumerate(body) if "acceptWebSocket" in ast.unparse(n))
+    tries = [n for n in body[accepted + 1 :] if isinstance(n, ast.Try)]
+    assert tries, "the code after acceptWebSocket is not inside a try"
+    guarded = ast.unparse(tries[-1])
+    assert "server.send" in guarded and "await self.arm()" in guarded
+    handler = tries[-1].handlers[0]
+    assert "server.close(1011" in ast.unparse(handler)
+    assert isinstance(handler.body[-1], ast.Raise)
+
+
 def test_release_failed_ends_the_stream_and_swallows_cleanup_errors() -> None:
     node = method("Relay", "release_failed")
     source = ast.unparse(node)
