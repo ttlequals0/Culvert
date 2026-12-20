@@ -6,6 +6,23 @@ has its own version, in `contract/README.md`.
 
 ## [Unreleased]
 
+### Security
+
+- A malformed `X-Culvert-Protocol` value can no longer raise before authentication, and no Worker or object handler lets an exception escape: it is logged by class name and answered 500.
+- A text frame over `TEXT_FRAME_BYTES` (65536) closes the socket with 4003. A socket that sends more than `WASTED_FRAMES_PER_SOCKET` (200) frames that do no work is closed with 4003, and a socket may rotate its secret at most `ROTATIONS_PER_SOCKET` (5) times. A `rotate` with the secret already in use writes nothing.
+- Every answer the relay builds carries `Cache-Control: no-store`. A relayed response keeps the instance's own value.
+- With `ENVIRONMENT` set to `production`, a plain `http` request is answered 308 to the `https` address before any lookup.
+- A connect with malformed headers is refused before the D1 kill switch read.
+- Registration refuses a row that appeared during the attempt when it is tombstoned or holds another secret, and the D1 self-heal write never clears a tombstone.
+- The object records its alarm as set only after `setAlarm` succeeds, so a failed call is retried.
+- The operator webhook does not follow redirects, treats a 3xx as a failed delivery and gives up after 10 seconds.
+- Lifting a token ban keeps the instance flagged while a network ban still covers its last network.
+- The rollback script refuses an output value with a line break, and the deploy job runs in a `production` environment, whose setup is in `docs/operations.md`.
+
+### Fixed
+
+- A `req` frame whose query held a `?` failed the relay's own frame check. The check now rejects only a query that starts with `?`.
+
 ### Added
 
 - `POST /admin/v1/bans/networks/from-instance/{tokenHash}` bans the network an instance last connected from. It answers like any network ban, 404 for an unknown or expired instance and 409 `no_network_recorded` for an instance with no network on record.

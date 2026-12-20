@@ -62,7 +62,7 @@ Do these in order. Nothing here is automatic.
 
    Keep the ID out of git. `wrangler.toml` keeps the placeholder `00000000-0000-0000-0000-000000000000`, and the deploy job writes the real ID into its own checkout.
 
-2. Add the repository secrets and variables under Settings > Secrets and variables > Actions. The `deploy` job reads these:
+2. Create a GitHub environment named `production` under Settings > Environments, and restrict its deployment branches to `main`. Add the three secrets below to that environment, not to the repository, so a workflow run from another branch cannot read them. Add the variables under Settings > Secrets and variables > Actions. The `deploy` job runs in the `production` environment and reads these:
 
    | Name | Kind | Value |
    |---|---|---|
@@ -89,7 +89,7 @@ Do these in order. Nothing here is automatic.
    | Setting | What the script writes | Why |
    |---|---|---|
    | Cache Rule `Culvert: bypass cache` | Expression `(http.host eq "<hostname>")`, action `set_cache_settings`, `cache` false, enabled | The relay keeps no copy and never calls the Workers Cache API. The rule stops the zone from adding one. The origin's `Cache-Control` still passes through to the podcast app. |
-   | Always Use HTTPS | Zone setting `always_use_https` set to `on` | Every remote URL is HTTPS. The redirect is a backstop for an address typed by hand with `http://`. |
+   | Always Use HTTPS | Zone setting `always_use_https` set to `on` | Every remote URL is HTTPS. The redirect is a backstop for an address typed by hand with `http://`. The Worker also answers a plain `http` request with 308 to the `https` address when `ENVIRONMENT` is `production`. |
 
    - The script creates the cache ruleset if the zone has none. Otherwise it adds the rule, or patches the rule that has the same expression or the same description.
    - It never removes or reorders other rules.
@@ -189,6 +189,9 @@ Set in `[vars]` in `wrangler.toml`. The names match `backend/app/config.py`, who
 | `ACK_EVERY_BYTES` | 1048576 | 1048576 | No | Drained bytes between `ack` frames. Must not exceed `WINDOW_BYTES`. |
 | `RESPONSE_HEAD_TIMEOUT_S` | 30 | 30 | No | Seconds to wait for the app's `res` before answering 504. |
 | `STALL_TIMEOUT_S` | 60 | 60 | No | Seconds a listener may drain nothing while bytes wait before the stream is cancelled. |
+| `TEXT_FRAME_BYTES` | 65536 | 65536 | No | Largest text frame an app may send. A larger one is a `bad_frame` and closes the socket with 4003. |
+| `WASTED_FRAMES_PER_SOCKET` | 200 | 200 | No | Frames per socket that do no work: unknown types, unknown stream ids, frames answered with `err`. Past this the socket is closed with 4003. |
+| `ROTATIONS_PER_SOCKET` | 5 | 5 | No | Successful `rotate` frames per socket. Further ones are answered `rotate_failed`. |
 | `IDLE_EXPIRY_DAYS` | 90 | 90 | No | Days without a connection before a registration expires. Reported to instances. |
 | `USAGE_RETENTION_DAYS` | 30 | 30 | No | Days of `usage` rows and relay counters kept. |
 | `TOMBSTONE_RETENTION_DAYS` | unset | unset | No | When set, a tombstone is deleted this many days after expiry and the address can be claimed again. Unset keeps tombstones. |

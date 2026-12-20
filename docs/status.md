@@ -107,7 +107,7 @@ These are conservative placeholders. Design item 5b stays open until the load te
 
 ## Before the first deploy
 
-1. Create the D1 database and set the repository secrets and variables. See [operations.md](operations.md#one-time-setup).
+1. Create the D1 database, create the `production` environment restricted to `main` with the three deploy secrets, and set the repository variables. See [operations.md](operations.md#one-time-setup).
 2. Run `scripts/zone_setup.py` with `--dry-run`, then for real, then with `--check`.
 3. Confirm the deploy token can read deployments and create the custom domain.
 4. Set `CULVERT_DEPLOY_ENABLED` to `true`, deploy, then set the Worker secrets.
