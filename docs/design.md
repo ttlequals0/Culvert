@@ -36,7 +36,7 @@ It serves only what a podcast app fetches, over GET and HEAD. It gives no access
 | Caching | The origin's `Cache-Control` passes through, and the relay never calls the Cache API | Forcing `no-store` would stop conditional requests, so every poll would pull the whole feed. A zone Cache Rule bypasses cache for the hostname. |
 | Flow control | The protocol carries its own window and acks | Workers WebSockets give no backpressure signal. |
 | Python rules | Audio bytes never become Python objects, and the [listener](glossary.md#listener) path and object import only the standard library | Every wake from [hibernation](glossary.md#hibernation) pays for top-level imports, and CPU is the free plan's tight budget. |
-| Admin routes | FastAPI, imported only on an authorized admin request | Validation and a generated OpenAPI document as in AdSieve, at no cost to the listener path. |
+| Admin routes | FastAPI, imported at the top of the entry module so the deploy-time snapshot holds it | Validation and a generated OpenAPI document as in AdSieve. A lazy import was charged to the first admin request's CPU and failed on the free plan. |
 | Limits | Per instance from the first release, best effort | A free-plan cap fails for the whole account at once. |
 | Notifications | Counts and percentages only, hourly, signed like MinusPod's webhooks | The operator is told before a cap stops the relay for everyone, and a payload that names no instance is enough to act on. |
 | Logs | Five fixed fields | Nothing identifies a server or listener outside the stores. |

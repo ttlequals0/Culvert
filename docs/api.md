@@ -33,7 +33,7 @@ The contract has its own version, separate from the server version ([releasing.m
 
 ## Admin surface
 
-Routes under `/admin/v1`, with `Authorization: Bearer <ADMIN_TOKEN>`. The Worker checks the token before importing FastAPI. With no usable `ADMIN_TOKEN` (under 32 characters, or none) every path answers 404 as if absent. A wrong or missing token is 401 with `WWW-Authenticate: Bearer`. A body that fails validation is 422 `invalid_request` and never echoes the input. Errors are `{"error": "<code>"}` with `Cache-Control: no-store`.
+Routes under `/admin/v1`, with `Authorization: Bearer <ADMIN_TOKEN>`. The Worker checks the token before it calls the FastAPI app, which the entry module imports at load so the deploy-time snapshot holds it. With no usable `ADMIN_TOKEN` (under 32 characters, or none) every path answers 404 as if absent. A wrong or missing token is 401 with `WWW-Authenticate: Bearer`. A body that fails validation is 422 `invalid_request` and never echoes the input. Errors are `{"error": "<code>"}` with `Cache-Control: no-store`.
 
 Routes: `limits` and `limits/kill-switch`, `instances/{token_hash}` and its `limits`, `bans` (list, `from-url`, `tokens/{token_hash}`, `networks/{ip_hash}` and `networks/from-instance/{token_hash}`), `health` and `metrics`. Each is described in [admin-openapi.json](../contract/admin-openapi.json).
 

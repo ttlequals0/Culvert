@@ -135,7 +135,7 @@ This phase is on the MinusPod feature branch.
 | C-6.3 | Mirror secret hash and tombstone to D1; check D1 on empty storage; check the D1 row and rewrite it if missing on every connect and on a daily alarm | relay object | Losing either store does not open a takeover; a deleted row is back within a day |
 | C-6.4 | Idle expiry and tombstone; three retention vars | relay object alarm | Expired token answers 410 and cannot be registered |
 | C-6.5 | Per-instance daily limits, registration rate limit, kill switch | `backend/app/services/limits.py` | Thresholds come from Worker vars |
-| C-6.6 | Admin API on FastAPI, imported only for admin requests | `backend/app/api/admin/` | A test proves the listener path never imports FastAPI |
+| C-6.6 | Admin API on FastAPI, imported by the entry module so the snapshot holds it | `backend/app/api/admin/` | A test proves the listener modules never import FastAPI |
 | C-6.7 | Log schema | `backend/app/utils/` | A test fails if a forbidden field is logged |
 | C-6.8 | Guard against the Cache API | tests | A test fails if it is called |
 | C-6.9 | Operator webhooks: 80 percent of a daily cap, cap reached, registration spike, instance over its limit | `backend/app/services/notifications.py`, hourly trigger | Signed like MinusPod's and AdSieve's; silent when no URL is set; never delays a relayed request |

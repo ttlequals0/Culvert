@@ -71,7 +71,7 @@ LISTENER_AND_OBJECT_MODULES = [
 ]
 
 # Modules that only the hourly trigger or an admin request reaches. Standard library only too,
-# except the FastAPI layer under app/api/admin, which the entry point imports on demand.
+# except the FastAPI layer under app/api/admin, which only the entry point imports.
 OPERATOR_MODULES = [
     "app.services.admin",
     "app.services.maintenance",
@@ -135,21 +135,39 @@ def test_operator_modules_import_only_the_standard_library() -> None:
     assert json.loads(done.stdout) == []
 
 
-def test_only_the_entry_point_imports_the_admin_layer_and_only_inside_a_function() -> None:
+def test_only_the_entry_point_imports_the_admin_layer() -> None:
     for path in BACKEND.rglob("*.py"):
-        if FASTAPI_PACKAGE in path.parents:
+        if FASTAPI_PACKAGE in path.parents or path == BACKEND / "entry.py":
             continue
-        tree = ast.parse(path.read_text())
-        deferred = {
-            id(node)
-            for fn in ast.walk(tree)
-            if isinstance(fn, ast.AsyncFunctionDef | ast.FunctionDef)
-            for node in ast.walk(fn)
-        }
-        for node in ast.walk(tree):
+        for node in ast.walk(ast.parse(path.read_text())):
             if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("app.api.admin"):
-                assert path == BACKEND / "entry.py", f"{path} imports the admin layer"
-                assert id(node) in deferred, f"{path} imports the admin layer at module level"
+                raise AssertionError(f"{path} imports the admin layer")
+
+
+def test_the_entry_point_imports_the_admin_app_at_module_level() -> None:
+    # A lazy import is charged to the first admin request's CPU; a top-level one is in the deploy snapshot.
+    tree = ast.parse((BACKEND / "entry.py").read_text())
+    top = [
+        n for n in tree.body if isinstance(n, ast.ImportFrom) and n.module == "app.api.admin.app"
+    ]
+    assert top, "entry.py must import the admin app at module level"
+    for fn in ast.walk(tree):
+        if isinstance(fn, ast.AsyncFunctionDef | ast.FunctionDef):
+            for node in ast.walk(fn):
+                if isinstance(node, ast.ImportFrom | ast.Import):
+                    assert not (getattr(node, "module", "") or "").startswith("app.api.admin")
+                    assert not any(a.name in ("fastapi", "asgi") for a in node.names)
+
+
+def test_importing_the_admin_app_builds_its_middleware_stack() -> None:
+    probe = (
+        f"import sys; sys.path.insert(0, {str(BACKEND)!r});\n"
+        "from app.api.admin.app import app; print(app.middleware_stack is not None)"
+    )
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", probe], capture_output=True, text=True, check=True
+    )
+    assert done.stdout.strip() == "True"
 
 
 def test_importing_the_listener_modules_does_not_load_fastapi() -> None:
