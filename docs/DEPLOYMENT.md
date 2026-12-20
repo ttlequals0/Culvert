@@ -49,7 +49,7 @@ Cautions:
 
 ## Rollback
 
-The job rolls back by itself in step 7 of the deploy job. It cannot when the Worker was not deployed in the run, when this is the first deploy, or when the live Worker did not answer a healthy `/v1/health` beforehand. The first deploy has no rollback target and warns. Later deploys have one and have not needed it. The rollback itself has never run.
+The job rolls back by itself in step 7 of the deploy job. It cannot when the Worker was not deployed in the run, when this is the first deploy, or when the live Worker did not answer a healthy `/v1/health` beforehand. The first deploy has no rollback target and warns. The rollback itself has never run.
 
 ## Deploying by hand
 

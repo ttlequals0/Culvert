@@ -124,7 +124,7 @@ curl -s https://relay.example.com/v1/contract
 curl -s -H "Authorization: Bearer $ADMIN_TOKEN" https://relay.example.com/admin/v1/health
 ```
 
-`/v1/health` answers `status`, `environment`, `version` and `protocol`. The admin route answers 200 with the token and 401 without it or with a wrong one. Then confirm in the Cloudflare dashboard that invocation logs and traces are off. `wrangler.toml` sets them off, and nobody has confirmed it there yet.
+`/v1/health` answers `status`, `environment`, `version` and `protocol`. The admin route answers 200 with the token and 401 without it or with a wrong one. Then confirm in the Cloudflare dashboard that invocation logs and traces are off. `wrangler.toml` sets them off.
 
 ## Run your own relay for MinusPod
 
