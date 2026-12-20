@@ -10,7 +10,7 @@ Culvert work merges in stages, one pull request per phase (0, 1, 2, 4, 6, 8), so
 
 ## Task status
 
-As of this commit nothing is deployed. `C-` rows are checked against this repository. `M-` rows live in the MinusPod repository and are not verified here, except where noted.
+Nothing is deployed. `C-` rows are checked against this repository. `M-` rows live in the MinusPod repository and are not verified here, except where noted.
 
 | Tasks | State |
 |---|---|
@@ -37,7 +37,7 @@ As of this commit nothing is deployed. `C-` rows are checked against this reposi
                                                                                    └──> 5 Remote address ──> 7 App UI ──┘
 ```
 
-- Phases 1 and 3 can run in parallel once phase 0 is done, which is what the contract is for.
+- Phases 1 and 3 can run in parallel once phase 0 is done.
 - Phases 5 and 6 can run in parallel.
 - Phase 2 is a measurement. It changes the plan only if it fails.
 

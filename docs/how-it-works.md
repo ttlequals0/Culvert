@@ -130,7 +130,7 @@ A ban stops one instance (by token hash) or one network (by IP hash). It is writ
 ## Expiry
 
 - A registration that has not connected for `IDLE_EXPIRY_DAYS` is deleted by the object's alarm.
-- "Last connected" is the last moment a socket was open: a connect sets it, the socket closing sets it, and the daily alarm sets it while a socket is open. An instance with a socket open is never idle. D1 keeps only the last-connected day, for the admin routes.
+- "Last connected" is the last moment a socket was open: a connect sets it, the socket closing sets it, and the daily alarm sets it while a socket is open. D1 keeps only the last-connected day, for the admin routes.
 - On expiry the object writes the tombstone to D1 first and to its own storage last, drops everything else, and replaces the secret hash and clears the network hashes in D1. The token hash and tombstone stay. A tombstoned token cannot be registered again and answers 410, so nobody holding an old feed URL can claim the address.
 - An address tombstoned by an operator while its socket is open closes the socket with 4004 at the next daily check.
 - Usage rows older than `USAGE_RETENTION_DAYS` are deleted by the hourly trigger.
@@ -154,4 +154,4 @@ Estimated cost, not measured on a deployed relay: every alarm counts as a Durabl
 
 ## Stored data
 
-[privacy.md](privacy.md) lists what is stored and for how long, and [security.md](security.md#stores-and-which-one-wins) which store wins. Each object also keeps its counters, schedule and last-connected time. D1 has five tables: `instances` (read on every listener request, with the kill switch row), `usage`, `bans`, `relay_counters` and `relay_settings`. A listener request makes one primary-key D1 read and no write. Each object flushes usage `FLUSH_INTERVAL_S` (3600 s by default) after the first traffic since its last flush, so the flush follows traffic and not the clock hour. The hourly Worker cron only prunes old rows and sends webhooks. Identity events write once each. The statuses a listener sees are in [protocol.md](../contract/protocol.md#listener-responses), and their causes in [troubleshooting.md](troubleshooting.md).
+[privacy.md](privacy.md) lists what is stored and for how long, and [security.md](security.md#stores-and-which-one-wins) which store wins. Each object also keeps its counters, schedule and last-connected time. D1 has five tables: `instances` (read on every listener request, with the kill switch row), `usage`, `bans`, `relay_counters` and `relay_settings`. A listener request makes one primary-key D1 read and no write. Each object flushes usage `FLUSH_INTERVAL_S` (3600 s by default) after the first traffic since its last flush, so the flush follows traffic and not the clock hour. Identity events write once each. The statuses a listener sees are in [protocol.md](../contract/protocol.md#listener-responses), and their causes in [troubleshooting.md](troubleshooting.md).

@@ -38,7 +38,7 @@ It serves only what a podcast app fetches, over GET and HEAD. It gives no access
 | Python rules | Audio bytes never become Python objects, and the [listener](glossary.md#listener) path and object import only the standard library | Every wake from [hibernation](glossary.md#hibernation) pays for top-level imports, and CPU is the free plan's tight budget. |
 | Admin routes | FastAPI, imported only on an authorized admin request | Validation and a generated OpenAPI document as in AdSieve, at no cost to the listener path. |
 | Limits | Per instance from the first release, best effort | A free-plan cap fails for the whole account at once. |
-| Notifications | Counts and percentages only, hourly, signed like MinusPod's webhooks | The operator is told before a cap stops the relay for everyone, and a payload that names no instance is enough to act on. Naming an instance is what the admin routes are for. |
+| Notifications | Counts and percentages only, hourly, signed like MinusPod's webhooks | The operator is told before a cap stops the relay for everyone, and a payload that names no instance is enough to act on. |
 | Logs | Five fixed fields | Nothing identifies a server or listener outside the stores. |
 | Strict [contract version](glossary.md#contract-version) | Same major, relay minor equal or newer | Easier to predict than a lenient rule, and the one AdSieve uses. |
 
@@ -62,7 +62,7 @@ The app side lives in the MinusPod repository on a feature branch that merges at
 ## Access and hosting
 
 - The official relay is open to anyone with no sign-up, and limits are tightened only if usage requires it. Anyone can deploy their own relay and point MinusPod at it.
-- The relay is a conduit: it stores no content, and relayed traffic passes through the operator's Cloudflare account.
+- The relay is a conduit: relayed traffic passes through the operator's Cloudflare account.
 - Cloudflare enforces its terms per account, so a complaint against a relay can affect everything else on the account. Its terms exempt its Developer Platform from the large-file restriction on its CDN, but that exemption is written around content hosted on Cloudflare, and passing audio through a Worker from an outside origin is not clearly covered. Anyone running a relay should weigh both.
 - The relay is built on the current Cloudflare account. The whole `minuspod.app` zone moves to another account later, so the hostname and every feed URL stay the same. Culvert still shares a zone with the docs, demo and AdSieve.
 - Complaints follow AdSieve's takedown flow ([acceptable-use.md](acceptable-use.md)). The relay stores no content and sees only hashed slugs, so banning the instance is its only action.
