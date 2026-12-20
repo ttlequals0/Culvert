@@ -11,7 +11,7 @@ Culvert is a pass-through feed relay for [MinusPod](https://github.com/ttlequals
 
 Some podcast apps fetch feeds from their own servers, so they cannot reach a MinusPod instance on a home network. Culvert gives that instance a public feed address with no open ports and no tunnel. The instance dials out to the relay, and the relay passes podcast app requests down that connection.
 
-**Status: built and not deployed.** Nothing runs on Cloudflare yet. See [docs/status.md](docs/status.md) for what is built, what is verified only locally and what waits on the Cloudflare setup.
+**Status: deployed, not yet measured under load.** The official relay runs on Cloudflare and has served a real feed from one MinusPod instance. See [docs/status.md](docs/status.md) for what is checked and what is open.
 
 ## What it does and does not do
 

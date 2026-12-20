@@ -7,6 +7,7 @@ How a request reaches a MinusPod [instance](glossary.md#instance), and how the r
 ## Contents
 
 - [Request path](#request-path)
+- [Relay location](#relay-location)
 - [Identity](#identity)
 - [Remote URLs](#remote-urls)
 - [Registration](#registration)
@@ -36,9 +37,19 @@ Podcast app --HTTPS--> Worker (router) --> Durable Object (one per instance)
 - The [app](glossary.md#app) is MinusPod's relay client. It keeps the socket up, turns each relayed request into a call to MinusPod's own feed routes and streams the answer back.
 - D1 is the registry for the admin API and the Worker's lookup for listener requests. It holds a second copy of each secret hash and tombstone.
 - The Worker rejects a path that is not a shape MinusPod's feed routes serve, and any method but GET and HEAD, before any lookup. `/v1/connect` skips the D1 lookup: an unseen token still reaches its Durable Object to register, guarded by the registration limit.
-- In production a plain `http` request is answered 308 to the `https` address before anything else. `ALLOW_HTTP` lets a local run of the production settings skip this.
+- With Always Use HTTPS on, the zone answers a plain `http` request 301 before it reaches the Worker. In production the Worker is the backstop and answers 308 to the `https` address before anything else. `ALLOW_HTTP` lets a local run of the production settings skip this.
 - The relay forwards a fixed set of request headers and the listener's IP to the app, and returns only allowlisted origin headers ([protocol.md](../contract/protocol.md#req)). It never parses RSS and never interprets ranges. [Security](security.md#hardening) lists the headers it adds.
 - Every answer the relay builds carries `Cache-Control: no-store`. A relayed response keeps the origin's value, and the relay never calls the Workers Cache API. The zone needs a Cache Rule that bypasses cache for the hostname ([installation](installation.md#3-set-up-the-zone)).
+
+## Relay location
+
+- A listener's request enters Cloudflare at the edge nearest the listener.
+- Each instance's Durable Object is created in a data center near the first connection from MinusPod, so it sits close to the user's server. Nothing in Culvert sets this. It is Cloudflare's default ([data location](https://developers.cloudflare.com/durable-objects/reference/data-location/)).
+- The object does not move after it is created. Cloudflare has said relocation is planned.
+- A first connection made through a VPN places the object near the VPN's exit (inferred, not tested).
+- South America, Africa and the Middle East do not host objects. An instance there gets an object in the nearest region that does.
+- Culvert sets no location hint and no jurisdiction. An `eu` jurisdiction option is possible later if users ask for data residency.
+- The latency cost of a distant object has not been measured.
 
 ## Identity
 

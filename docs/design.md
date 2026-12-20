@@ -40,6 +40,7 @@ It serves only what a podcast app fetches, over GET and HEAD. It gives no access
 | Limits | Per instance from the first release, best effort | A free-plan cap fails for the whole account at once. |
 | Notifications | Counts and percentages only, hourly, signed like MinusPod's webhooks | The operator is told before a cap stops the relay for everyone, and a payload that names no instance is enough to act on. |
 | Logs | Five fixed fields | Nothing identifies a server or listener outside the stores. |
+| Relay location | No location hint and no jurisdiction. The object lands near the first connection ([how it works](how-it-works.md#relay-location)). An `eu` jurisdiction is possible if users ask for data residency. | Cloudflare's default puts the object near the user's server, with nothing to maintain. |
 | Strict [contract version](glossary.md#contract-version) | Same major, relay minor equal or newer | Easier to predict than a lenient rule, and the one AdSieve uses. |
 
 Reference point for the Python choice: AdSieve's FastAPI Worker measures 10 to 159 ms of CPU per request against the free plan's 10 ms figure (AdSieve changelog, 0.7.1), and the free plan already tolerates it. Culvert's cost per frame is unknown until the load test.

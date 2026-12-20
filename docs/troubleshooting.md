@@ -24,7 +24,8 @@ By symptom. `X-Culvert` is the response header the relay sets on its own answers
 | 503 | none | The origin's own 503, for example an episode still processing, with the origin's `Retry-After`. | Wait. It is MinusPod, not the relay. |
 | 503 | none | The Worker could not read the token row in D1. `Retry-After: 30`. The log line has route `listener` and the exception type name in `error`. | Check Cloudflare's status for D1. |
 | 504 | `timeout` | No `res` within `RESPONSE_HEAD_TIMEOUT_S`. | Check MinusPod load. |
-| 308 | none | A plain `http` request in production. | Use the `https` address. |
+| 301 | none | A plain `http` request, answered by the zone's Always Use HTTPS before the Worker. The Worker's own 308 is the backstop when the setting is off. | Use the `https` address. |
+| 308 | none | A plain `http` request that reached the Worker in production. | Use the `https` address. |
 | 500 | none | An unexpected failure, logged by exception class name. | Check the Worker logs. |
 
 A socket that drops mid-stream aborts the response, and the podcast app resumes with `Range`.
@@ -66,6 +67,7 @@ Statuses are in [protocol.md](../contract/protocol.md#connect). Causes:
 | New instances get 429 | The network is at `REGISTRATIONS_PER_IP_DAY`, or banned | Raise the var or lift the ban. |
 | Metrics show zeros after traffic | Usage reaches D1 only on a flush | Wait up to `FLUSH_INTERVAL_S`. |
 | No webhook arrives | No `WEBHOOK_URL`, the cap level was sent today, the hourly cap was hit, or the receiver was down | Check the secrets and the receiver. A skipped event is not retried. |
+| The relay hostname does not resolve right after the first deploy | A machine that looked the name up earlier can hold a cached "no such host" answer for a few minutes | Wait, or try from another machine or resolver. |
 | Deploy fails at the lock check | The synced Worker packages differ from the tested ones | Read the listed packages and re-run the workflow. |
 | Deploy fails at the health check | The new Worker is unhealthy or reports another version | The job rolls back. Check `__version__` and the settings. |
 | Deploy re-run fails at the artifact download | The `worker-lock` artifact expired after 7 days | Push a new commit to `main`. |
