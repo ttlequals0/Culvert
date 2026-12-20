@@ -36,12 +36,12 @@ def test_the_default_stall_timeout_is_sixty_seconds() -> None:
     assert DEFAULT_LIMITS.stall_timeout_s == 60
 
 
-def test_a_stream_with_no_bytes_waiting_never_stalls() -> None:
+def test_a_stream_with_no_bytes_waiting_is_not_a_listener_stall() -> None:
     core, clock = setup()
     sid = body_stream(core)
     assert core.stall_delay(core.epoch, sid) == LIMIT
-    clock.now += 10 * LIMIT
-    assert core.stall_delay(core.epoch, sid) == LIMIT
+    clock.now += LIMIT - 1
+    assert core.stall_delay(core.epoch, sid) == 1
     assert core.on_stalled(core.epoch, sid) == []
 
 
@@ -114,8 +114,7 @@ def test_a_stream_with_nothing_waiting_is_not_ended_by_the_minimum() -> None:
     sid = body_stream(core)
     core.on_binary(sid, 4 + 50)
     core.on_drained(core.epoch, sid, 50)
-    clock.now += 5 * LIMIT
-    assert core.stall_delay(core.epoch, sid) == LIMIT
+    clock.now += LIMIT - 1
     assert core.on_stalled(core.epoch, sid) == []
 
 
@@ -123,9 +122,8 @@ def test_a_final_remainder_below_the_minimum_is_not_ended_once_drained() -> None
     core, clock = setup(min_drain_bytes=1000)
     sid = body_stream(core)
     core.on_binary(sid, 4 + 300)
-    clock.now += LIMIT - 1
     core.on_drained(core.epoch, sid, 300)
-    clock.now += 5 * LIMIT
+    clock.now += LIMIT - 1
     assert core.on_stalled(core.epoch, sid) == []
 
 
@@ -153,17 +151,69 @@ def test_a_stream_past_the_lifetime_cap_is_ended_while_draining_fast() -> None:
     assert core.stall_delay(core.epoch, sid) is None
 
 
-def test_stall_delay_is_the_earlier_of_the_two_deadlines() -> None:
+def test_stall_delay_is_the_earliest_deadline() -> None:
     core, clock = setup(stream_max_seconds=100)
     sid = body_stream(core)
     core.on_binary(sid, 4 + 100)
     assert core.stall_delay(core.epoch, sid) == LIMIT
     clock.now += 50
-    assert core.stall_delay(core.epoch, sid) == 10  # the lifetime ends first
+    assert core.stall_delay(core.epoch, sid) == 10  # the stall window ends first
     core.on_drained(core.epoch, sid, 100)
-    assert core.stall_delay(core.epoch, sid) == 50  # nothing waits: lifetime still counts
+    assert core.stall_delay(core.epoch, sid) == 10  # nothing waits: the idle deadline is next
+    clock.now += 5
     core.on_binary(sid, 4 + 100)
-    assert core.stall_delay(core.epoch, sid) == 50
+    assert core.stall_delay(core.epoch, sid) == 45  # the lifetime ends before a new window
+
+
+def test_an_app_gone_silent_with_nothing_waiting_is_ended_as_idle() -> None:
+    core, clock = setup()
+    sid = body_stream(core)
+    core.on_binary(sid, 4 + 100)
+    core.on_drained(core.epoch, sid, 100)
+    clock.now += LIMIT - 1
+    assert core.on_stalled(core.epoch, sid) == []
+    clock.now += 1
+    actions = core.on_stalled(core.epoch, sid)
+    assert texts(actions) == [{"type": "cancel", "id": sid}]
+    assert Abort(sid, 200, 100, "idle") in actions
+    assert core.stall_delay(core.epoch, sid) is None
+
+
+def test_an_app_that_keeps_sending_is_not_idle() -> None:
+    core, clock = setup()
+    sid = body_stream(core)
+    for _ in range(10):
+        core.on_binary(sid, 4 + 100)
+        core.on_drained(core.epoch, sid, 100)
+        clock.now += LIMIT - 1
+        assert core.on_stalled(core.epoch, sid) == []
+
+
+def test_a_bodyless_stream_the_app_never_ends_is_ended_as_idle() -> None:
+    core, clock = setup()
+    sid = open_get(core).id
+    res(core, sid)
+    clock.now += LIMIT
+    actions = core.on_stalled(core.epoch, sid)
+    assert texts(actions) == [{"type": "cancel", "id": sid}]
+    assert Abort(sid, 200, 0, "idle") in actions
+
+
+def test_a_listener_stall_is_reported_as_stalled_not_idle() -> None:
+    core, clock = setup()
+    sid = body_stream(core)
+    core.on_binary(sid, 4 + 100)
+    clock.now += LIMIT
+    assert Abort(sid, 200, 100, "stalled") in core.on_stalled(core.epoch, sid)
+
+
+def test_a_stream_before_res_is_left_to_the_head_timeout() -> None:
+    core, clock = setup()
+    sid = open_get(core).id
+    clock.now += 10 * LIMIT
+    assert core.stall_delay(core.epoch, sid) >= LIMIT
+    assert core.on_stalled(core.epoch, sid) == []
+    assert core.on_head_timeout(core.epoch, sid) != []
 
 
 def test_the_clock_starts_when_bytes_first_wait_not_when_the_stream_opened() -> None:

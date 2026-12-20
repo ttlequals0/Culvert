@@ -144,7 +144,7 @@ Relay to app. Bytes that have drained to the listener.
 
 ### `cancel`
 
-Relay to app. The listener went away, or stopped reading: a listener that drains too little for the stall timeout (see Limits) while bytes wait for it, or a stream older than the lifetime cap, is cut off the same way. The app stops sending for that id and sends nothing further for it, not even `end`. `cancel` ends one stream and never touches MinusPod's processing queue.
+Relay to app. The listener went away, or stopped reading. The relay sends the same frame for a listener that drains too little for the stall timeout (see Limits) while bytes wait for it, for an app that sends nothing for that long with nothing waiting, and for a stream older than the lifetime cap. The app stops sending for that id and sends nothing further for it, not even `end`. `cancel` ends one stream and never touches MinusPod's processing queue.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
@@ -254,7 +254,7 @@ The window, chunk and stream limits are served at `GET /v1/contract`. The daily 
 
 The daily limits count from the Durable Object's own counters and reset at UTC midnight. They are best effort: a stream that the platform cuts off before it ends is not counted, and an instance may pass a limit by up to one frame before the relay reacts. A listener over a limit gets 429 with `Retry-After` until the reset. The idle period runs from the last moment the instance was connected: a connect, or the socket closing, restarts it, and a socket that stays open is never idle. An expired address answers 410 to listeners and to a connect, and cannot be registered again. The relay refuses to start with a `chunkBytes` or an ack interval larger than `windowBytes`.
 
-The stall timeout, the minimum drain and the lifetime cap are relay settings and are not reported in `ready`. A stream is stalled when bytes wait to drain to the listener and the listener drained fewer than the minimum drain over one stall window, or all that was left if that is less. A stream is also ended once it is older than the lifetime cap, however fast it drains. In both cases the relay sends `cancel`, aborts the response and frees the slot. A stream whose app has nothing more to send is not stalled.
+The stall timeout, the minimum drain and the lifetime cap are relay settings and are not reported in `ready`. A stream is stalled when bytes wait to drain to the listener and the listener drained fewer than the minimum drain over one stall window, or all that was left if that is less. A stream is idle when nothing waits for the listener and the app sent no frame for it for one stall timeout. That includes a response with no body that the app never ends with `end`. A stream is also ended once it is older than the lifetime cap, however fast it drains. In each case the relay sends `cancel`, aborts the response and frees the slot. The app needs no special handling: a stream it still wants must keep sending frames.
 
 ## Stream lifecycle
 

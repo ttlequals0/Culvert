@@ -16,6 +16,7 @@ has its own version, in `contract/README.md`.
 - Registration refuses a row that appeared during the attempt when it is tombstoned or holds another secret, and the D1 self-heal write never clears a tombstone.
 - The object records its alarm as set only after `setAlarm` succeeds, so a failed call is retried.
 - A stream whose listener drains fewer than `MIN_DRAIN_BYTES` (65536) in a `STALL_TIMEOUT_S` window while bytes wait for it is now ended like a stalled one, so a trickle no longer holds a stream slot.
+- A stream whose app sends nothing for `STALL_TIMEOUT_S` while nothing waits for the listener is ended the same way, with the error class `idle`. That includes a HEAD, 204 or 304 response the app never ends.
 - A stream older than `STREAM_MAX_SECONDS` (21600) is ended the same way, however fast it drains, with the error class `lifetime`.
 - A listener request that fails after its stream opened now releases the stream and tells the app to cancel, instead of holding one of the 8 stream slots.
 - A connect that fails after the socket was accepted now closes that socket with 1011, so the app reconnects instead of waiting on a socket that never got its ready frame.

@@ -26,6 +26,7 @@ class Stream:
     drained: int = 0  # payload bytes written to the listener
     acked: int = 0  # payload bytes reported to the app in ack frames
     opened_at: float = 0.0  # when the stream opened, for the lifetime cap
+    app_at: float = 0.0  # when the app last sent a frame for this stream
     window_at: float = 0.0  # start of the current stall window
     window_drained: int = 0  # `drained` when that window started
 
