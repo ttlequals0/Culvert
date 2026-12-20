@@ -63,7 +63,6 @@ Statuses are in [protocol.md](../contract/protocol.md#connect). Causes:
 | Admin routes answer 404 | `ADMIN_TOKEN` is unset or under 32 characters, or the path is not under `/admin/v1/` | Set the secret. |
 | Admin routes answer 401 | Wrong or missing bearer token | Use the current token. |
 | Admin answer 422 | `invalid_request`, `invalid_reason` or `no_token_in_url`. The body is not echoed. | Fix the JSON, reason or address. |
-| First admin request is slow | FastAPI and pydantic import on the first authorized request | None. Later requests are fast. |
 | New instances cannot register, 503 | `IP_HASH_SECRET` is missing or short | Set it. |
 | New instances get 429 | The network is at `REGISTRATIONS_PER_IP_DAY`, or banned | Raise the var or lift the ban. |
 | Metrics show zeros after traffic | Usage reaches D1 only on a flush | Wait up to `FLUSH_INTERVAL_S`. |

@@ -25,9 +25,16 @@ from js import (  # type: ignore[import-not-found]
 from js import Request as JsRequest
 from js import Response as JsResponse
 from pyodide.ffi import create_proxy, to_js  # type: ignore[import-not-found]
-from workers import DurableObject, Response, WorkerEntrypoint, fetch  # type: ignore[import-not-found]
+from workers import (  # type: ignore[import-not-found]
+    DurableObject,
+    Response,
+    WorkerEntrypoint,
+    asgi,
+    fetch,
+)
 
 from app.api.add_page import ADD_HEADERS, ADD_HTML
+from app.api.admin.app import app as admin_app
 from app.api.contract import contract_payload
 from app.api.health import health_payload
 from app.api.listener import (
@@ -212,7 +219,7 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
         return await object_for(self.env, handoff).fetch(request)
 
     async def admin(self, request: Any, settings: Settings) -> Any:
-        """Answer an admin request. The token is checked before FastAPI is imported."""
+        """Answer an admin request. The token is checked before the admin app is called."""
         secrets = load_secrets(self.env)
         if not secret_usable(secrets.admin_token):
             log_event("admin", 404, 0, "disabled")
@@ -224,11 +231,6 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
                 status=401,
                 headers={**JSON_HEADERS, "www-authenticate": "Bearer", "cache-control": "no-store"},
             )
-        # Deferred on purpose: FastAPI loads only once an admin request is authorized.
-        from workers import asgi
-
-        from app.api.admin.app import app
-
         env = self.env
         context = AdminContext(
             db=D1Database(env.DB),
@@ -237,7 +239,7 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
             signal=lambda token_hash: refresh_object(env, token_hash),
             now=time.time(),
         )
-        response = await asgi.fetch(app, request, context)
+        response = await asgi.fetch(admin_app, request, context)
         log_event("admin", int(response.status), 0)
         return response
 

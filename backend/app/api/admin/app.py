@@ -1,4 +1,4 @@
-"""The admin FastAPI application. Imported only when an admin request arrives."""
+"""The admin FastAPI application. Imported by the entry module, so the deploy-time snapshot holds it."""
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -39,3 +39,7 @@ async def http_error(request: Request, exc: StarletteHTTPException) -> JSONRespo
 @app.exception_handler(Exception)
 async def internal_error(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse({"error": "internal_error"}, status_code=500, headers=NO_STORE)
+
+
+# Built here so the snapshot holds the middleware stack, not the first request.
+app.middleware_stack = app.build_middleware_stack()

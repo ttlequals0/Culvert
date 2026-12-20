@@ -59,7 +59,7 @@ A tombstone in either store wins over its absence in the other, because it only 
 - Invocation logs and traces are off, because they store headers and client addresses.
 - The webhook sender does not follow redirects. Ban reasons cannot hold an address or a long hex value, and the ban route never echoes its input.
 - No exception leaves the Worker or an object: it is logged by class name and answered 500.
-- The listener path, the socket handler and the Durable Object import only the standard library. FastAPI loads only after an admin request is authorized.
+- The listener modules, the socket handler and the Durable Object import only the standard library. The entry module imports FastAPI at load, which puts it in the deploy-time snapshot, and the admin app runs only after an admin request is authorized.
 
 ## Rules the code keeps
 

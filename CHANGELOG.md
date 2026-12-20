@@ -31,6 +31,7 @@ has its own version, in `contract/README.md`.
 
 ### Fixed
 
+- The first admin request after a deploy or an idle period no longer fails with error 1101 or a CPU-limit error. The admin app and FastAPI are now imported at the top of the Worker entry module, so the deploy-time snapshot holds them and the app's middleware stack. Before, the import ran inside the first authorized admin request and counted against its 10 ms free-plan CPU budget. The admin contract does not change. The server version is now 0.0.5.
 - A `req` frame whose query held a `?` failed the relay's own frame check. The check now rejects only a query that starts with `?`.
 - A response the app had already encoded (`content-encoding`) was encoded a second time by the Worker. The Worker now passes the body and the header through as the app sent them. The app also receives the listener's own `accept-encoding` instead of the `br, gzip` value Cloudflare substitutes.
 

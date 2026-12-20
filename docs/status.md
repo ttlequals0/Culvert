@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-What is built, how far it has been checked, what is measured and what is open. Server version 0.0.4, contract 0.3.0, admin contract 0.1.0.
+What is built, how far it has been checked, what is measured and what is open. Server version 0.0.5, contract 0.3.0, admin contract 0.1.0.
 
 The official relay is deployed at version 0.0.2 and has served a real feed from one MinusPod instance, fetched with gzip, brotli and no encoding. Most checks below ran on the test suite or on a local `pywrangler dev` Worker (local workerd). Not yet done on the deployed relay: the load measurements (C-2.2, C-2.3), a production smoke test, a rollback, and a podcast app subscribing and playing through the relay end to end. Task order is in [build-plan.md](build-plan.md).
 
@@ -70,7 +70,7 @@ Every figure is local. None is a Worker CPU figure.
 
 | Measurement | Value | Conditions |
 |---|---|---|
-| First admin request | About 1.1 s wall time, measured once | Local dev server. Cost of importing FastAPI and pydantic. |
+| Import of the admin app (FastAPI, pydantic) | About 190 to 240 ms of CPU and 366 modules under CPython 3.14, three runs. 1.1 s wall time on the local Pyodide dev server, measured once. | Now paid at deploy time in the snapshot, not by the first admin request. Not a Worker CPU figure. |
 | Later admin requests | 12 to 40 ms | Same local run |
 | Smoke test duration | About 3 minutes | `scripts/smoke_worker.py`, all phases, 16 MiB body. Machine not recorded. |
 | Smoke relay rate | No figure recorded | The script prints MiB per second on each run. It measures the local stand-in, not Cloudflare. |
@@ -96,7 +96,7 @@ Checked on the deployed relay:
 
 Still open: confirm in the dashboard that invocation logs and traces are off, and the items under [not verified](#not-verified-on-the-deployed-runtime).
 
-Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps). The version in `backend/app/version.py` is `0.0.4`, and the deploy health check compares with it.
+Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps). The version in `backend/app/version.py` is `0.0.5`, and the deploy health check compares with it.
 
 ## Before the load test
 
