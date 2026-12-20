@@ -285,6 +285,29 @@ def test_every_runtime_handler_catches_and_logs_by_class_name(cls: str, name: st
     assert "type(exc).__name__" in source
 
 
+def test_a_listen_failure_after_open_stream_releases_the_stream_and_reraises() -> None:
+    body = method("Relay", "listen").body
+    opened = next(
+        i
+        for i, n in enumerate(body)
+        if "open_stream" in ast.unparse(n) and not isinstance(n, ast.Try)
+    )
+    tries = [n for n in body[opened + 1 :] if isinstance(n, ast.Try)]
+    assert tries, "the code after open_stream is not inside a try"
+    guarded = ast.unparse(tries[-1])
+    assert "self.pending.add" in guarded and "await self.arm()" in guarded
+    handler = ast.unparse(tries[-1].handlers[0])
+    assert "release_failed" in handler and "raise" in handler
+
+
+def test_release_failed_ends_the_stream_and_swallows_cleanup_errors() -> None:
+    node = method("Relay", "release_failed")
+    source = ast.unparse(node)
+    assert "self.gone(item)" in source and "on_listener_gone" in source
+    assert "except Exception as exc" in source and "type(exc).__name__" in source
+    assert not any(isinstance(n, ast.Raise) for n in ast.walk(node))
+
+
 def test_webSocketError_goes_through_the_guarded_close() -> None:
     assert "webSocketClose" in ast.unparse(method("Relay", "webSocketError"))
 

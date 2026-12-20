@@ -333,23 +333,38 @@ class Relay(DurableObject):  # type: ignore[misc]
             return reply(opened)
         assert isinstance(opened, Opened)
         epoch = int(attachment(sock)["epoch"])
-        attach(sock, epoch, self.core.next_id)
-        head: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        item = self.pending.add(epoch, opened.id, head)
-        item.release = self.on_disconnect(request, item)
-        await self.run(opened.actions, epoch)
-        await self.arm()
-        timeout = self.core.settings.limits.response_head_timeout_s
-        done, _ = await asyncio.wait([head], timeout=timeout)
-        if not done:
-            await self.run(self.core.on_head_timeout(epoch, opened.id), epoch)
-        outcome = await head
-        if isinstance(outcome, failures.Answer):
-            return reply(outcome)
-        status, headers, readable = outcome
-        if readable is not None and self.pending.is_live(item):
-            item.watch = asyncio.ensure_future(self.watch(item))
-        return Response(readable, status=status, headers=failures.listener_headers(headers))
+        item: Pending | None = None
+        try:
+            attach(sock, epoch, self.core.next_id)
+            head: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+            item = self.pending.add(epoch, opened.id, head)
+            item.release = self.on_disconnect(request, item)
+            await self.run(opened.actions, epoch)
+            await self.arm()
+            timeout = self.core.settings.limits.response_head_timeout_s
+            done, _ = await asyncio.wait([head], timeout=timeout)
+            if not done:
+                await self.run(self.core.on_head_timeout(epoch, opened.id), epoch)
+            outcome = await head
+            if isinstance(outcome, failures.Answer):
+                return reply(outcome)
+            status, headers, readable = outcome
+            if readable is not None and self.pending.is_live(item):
+                item.watch = asyncio.ensure_future(self.watch(item))
+            return Response(readable, status=status, headers=failures.listener_headers(headers))
+        except Exception:
+            await self.release_failed(epoch, opened.id, item)
+            raise
+
+    async def release_failed(self, epoch: int, stream_id: int, item: Pending | None) -> None:
+        """Release a stream whose listen failed. A failure here is logged, never raised."""
+        try:
+            if item is not None:
+                await self.gone(item)
+            else:
+                await self.run(self.core.on_listener_gone(epoch, stream_id), epoch)
+        except Exception as exc:
+            log_event("listener", 500, 0, type(exc).__name__)
 
     async def watch(self, item: Pending) -> None:
         """End the stream when its listener drains nothing for the stall timeout."""

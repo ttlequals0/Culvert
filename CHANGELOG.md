@@ -15,6 +15,7 @@ has its own version, in `contract/README.md`.
 - A connect with malformed headers is refused before the D1 kill switch read.
 - Registration refuses a row that appeared during the attempt when it is tombstoned or holds another secret, and the D1 self-heal write never clears a tombstone.
 - The object records its alarm as set only after `setAlarm` succeeds, so a failed call is retried.
+- A listener request that fails after its stream opened now releases the stream and tells the app to cancel, instead of holding one of the 8 stream slots.
 - The operator webhook does not follow redirects, treats a 3xx as a failed delivery and gives up after 10 seconds.
 - Lifting a token ban keeps the instance flagged while a network ban still covers its last network.
 - The rollback script refuses an output value with a line break, and the deploy job runs in a `production` environment, whose setup is in `docs/operations.md`.
