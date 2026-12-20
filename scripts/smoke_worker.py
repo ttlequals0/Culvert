@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from check_deploy_health import source_version
+from load_instance import self_test as load_self_test
 from smoke_kit import (
     ALLOW_ROTATION_SQL,
     BLOCK_ROTATION_SQL,
@@ -538,6 +539,9 @@ def smoke(size_mib: int) -> int:
         _, failure = run_phase(name, env_vars, checks, seconds)
     if failure:
         print(f"Worker smoke test failed:\n  - {failure}")
+        return 1
+    if load_self_test():
+        print("Worker smoke test failed: the load script self-test did not pass")
         return 1
     rate = measured["mib"] / measured["seconds"]
     print(

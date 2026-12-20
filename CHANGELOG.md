@@ -34,6 +34,9 @@ has its own version, in `contract/README.md`.
 
 ### Added
 
+- `scripts/load_instance.py` registers stand-in instances on a relay and drives listener requests at them. It reports latency percentiles, time to first byte, throughput, errors by status and `X-Culvert` marker, WebSocket close codes and wake latency after an idle period. It refuses a non-local relay unless `--i-own-this-relay` is passed. The smoke job runs it as a short self-test.
+- The deploy job can be started by hand from Actions with `workflow_dispatch`. It deploys only from `main`, with the same checks, `production` environment and rollback record as a push.
+- A test pins `invocation_logs = false`, traces off and no log consumer in `wrangler.toml`.
 - `POST /admin/v1/bans/networks/from-instance/{tokenHash}` bans the network an instance last connected from. It answers like any network ban, 404 for an unknown or expired instance and 409 `no_network_recorded` for an instance with no network on record.
 - A runtime kill switch: `PUT /admin/v1/limits/kill-switch` with `{"enabled": true}` turns it on or off with no deploy, and `GET /admin/v1/limits` reports the `KILL_SWITCH` var, the runtime flag and the effective value. The var forces it on. The Worker reads the flag in the same D1 statement as the token lookup, checks it before the token, and refuses the requests of open sockets. Migration `0004_relay_settings.sql` adds the table.
 - `KILL_SWITCH_RETRY_S` (default 900) sets the `Retry-After` of a 429 from the kill switch, so clients return soon after it is lifted. Bans and daily limits keep the seconds to the next UTC midnight.
