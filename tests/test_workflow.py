@@ -31,13 +31,25 @@ def test_the_checks_job_runs_the_one_ci_script() -> None:
     assert runs("checks") == ["scripts/run_ci_checks.sh"]
 
 
-def test_deploy_waits_for_checks_and_smoke_and_runs_only_on_enabled_pushes_to_main() -> None:
+def test_deploy_waits_for_checks_and_smoke_and_runs_only_on_enabled_runs_from_main() -> None:
     deploy = jobs()["deploy"]
     assert deploy["needs"] == ["checks", "smoke", "lock"]
     condition = deploy["if"]
     assert "github.event_name == 'push'" in condition
+    assert "github.event_name == 'workflow_dispatch'" in condition
+    assert "github.event_name == 'pull_request'" not in condition
     assert "github.ref == 'refs/heads/main'" in condition
     assert "vars.CULVERT_DEPLOY_ENABLED == 'true'" in condition
+
+
+def test_a_manual_run_is_allowed_and_a_run_from_another_ref_cannot_deploy() -> None:
+    doc = yaml.safe_load(WORKFLOW.read_text())
+    assert "workflow_dispatch" in doc[True]  # PyYAML reads the key `on` as True
+    condition = jobs()["deploy"]["if"]
+    # The ref test is ANDed with the event test, so a dispatch from a branch skips the job.
+    assert condition.count("||") == 1
+    event_part, _, rest = condition.partition(") &&")
+    assert "github.ref == 'refs/heads/main'" in rest and "github.ref" not in event_part
 
 
 def test_the_first_deploy_step_refuses_anything_but_main() -> None:
@@ -80,6 +92,13 @@ def test_cloudflare_credentials_come_from_secrets_and_only_the_deploy_job_has_th
         assert ("secrets." in text) == (name == "deploy"), name
     deploy = yaml.safe_dump(jobs()["deploy"])
     assert "secrets.CLOUDFLARE_API_TOKEN" in deploy and "secrets.CLOUDFLARE_ACCOUNT_ID" in deploy
+
+
+def test_every_job_that_uses_secrets_runs_in_the_production_environment() -> None:
+    for name, job in jobs().items():
+        if "secrets." in yaml.safe_dump(job):
+            assert job["environment"] == "production", name
+    assert jobs()["deploy"]["environment"] == "production"
 
 
 def test_no_job_deploys_from_a_pull_request() -> None:
