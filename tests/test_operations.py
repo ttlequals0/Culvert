@@ -314,6 +314,7 @@ def test_the_alarm_is_set_once_per_change() -> None:
         await ops.connect(core)
         first = core.alarm_to_set()
         assert first == ops.now + DEFAULT_TIMING.check_interval_s
+        core.alarm_armed(first)
         assert core.alarm_to_set() is None  # unchanged: no second setAlarm
         opened = open_get(core)
         assert isinstance(opened, Opened)

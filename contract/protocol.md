@@ -35,6 +35,7 @@ An unseen token registers on its first authenticated connect (trust on first use
 |---|---|---|
 | 1000 | app | Normal close, on disable or shutdown. |
 | 1001 | relay | Reserved for a relay that is going away. This relay never sends it: a Worker cannot send a close frame when it is redeployed, and a Durable Object that is evicted drops its sockets the same way, so the app sees a connection that ends with no close code. The app reconnects with exponential backoff and jitter on that, as it would on 1001. |
+| 1011 | relay | The relay failed while accepting the connection. The app reconnects with backoff. |
 | 4001 | relay | Replaced by a newer connection for the same token. |
 | 4002 | relay | Banned or over a limit. Sent when the instance passes its daily byte limit mid-stream, when its last open stream ends over the daily request limit, and when an operator bans it or lowers a limit it has already passed. A connect right after gets 429. |
 | 4003 | relay | Protocol error, sent after an `err` frame with no `id`. |
@@ -177,7 +178,7 @@ Relay to app. The new secret is stored. No fields beyond `type`. After it the re
 {"type": "rotated"}
 ```
 
-The relay answers `rotated` only after it has stored the new secret. If the secret is not 64 lowercase hex characters, or the relay cannot store it, it sends `err` with `rotate_failed` and no `id`. The old secret stays valid and the socket stays open. A `rotate` with no string `secret` is a `bad_frame`. Rotation changes nothing else: the token and every feed URL stay as they are.
+The relay answers `rotated` only after it has stored the new secret. If the secret is not 64 lowercase hex characters, or the relay cannot store it, it sends `err` with `rotate_failed` and no `id`. The old secret stays valid and the socket stays open. A `rotate` with no string `secret` is a `bad_frame`. A `rotate` that carries the secret already in use is answered `rotated` with nothing written. After 5 rotations on one socket the relay answers `rotate_failed` and keeps the socket open. Rotation changes nothing else: the token and every feed URL stay as they are.
 
 ### `err`
 
@@ -199,7 +200,7 @@ An `err` with an `id` ends that stream only. An `err` with no `id` from the rela
 
 | Code | Sent by | Meaning |
 |---|---|---|
-| `bad_frame` | relay | A frame is malformed: not JSON, not an object with a string `type`, a missing or mistyped field, a binary frame under 5 bytes or over `chunkBytes`. No `id`, so close 4003 follows. |
+| `bad_frame` | relay | A frame is malformed: not JSON, not an object with a string `type`, a missing or mistyped field, a text frame over 65536 bytes, a binary frame under 5 bytes or over `chunkBytes`. No `id`, so close 4003 follows. |
 | `unknown_id` | relay | The app sent a frame for an id that is not open. |
 | `too_many_streams` | app | The app has no free capacity for the `req`. Before `res`, the listener gets 502 with `X-Culvert: origin_error`. |
 | `window_exceeded` | relay | A binary frame would take the stream past `windowBytes` unacknowledged. The relay drops that frame and aborts the response. |

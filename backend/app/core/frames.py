@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from app.config import PROTOCOL_VERSION, Limits
+from app.config import DEFAULT_LIMITS, PROTOCOL_VERSION, Limits
 from app.contract import (
     CONTRACT_VERSION,
     MAX_STREAM_ID,
@@ -28,8 +28,11 @@ def encode(frame: dict[str, Any]) -> str:
     return json.dumps(frame, separators=(",", ":"))
 
 
-def decode_text(text: str) -> dict[str, Any]:
+def decode_text(text: str, max_bytes: int = DEFAULT_LIMITS.text_frame_bytes) -> dict[str, Any]:
     """Parse a text frame and check its shape. Unknown types, error codes and secret shapes pass."""
+    # Length in characters is a lower bound of the byte length, so the cheap test goes first.
+    if len(text) > max_bytes or len(text.encode("utf-8")) > max_bytes:
+        raise FrameError("text frame too large")
     try:
         frame = json.loads(text)
     except ValueError as exc:

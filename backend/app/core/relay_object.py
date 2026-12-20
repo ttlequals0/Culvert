@@ -31,6 +31,7 @@ from app.services import limits
 from app.utils.clock import day_of
 
 KEY_EPOCH = "epoch"
+WASTE_WINDOW_S = 3600
 MIN_STATUS = 200
 MAX_STATUS = 599
 NO_BODY_STATUSES = (204, 304)
@@ -185,6 +186,9 @@ class RelayCore:
         self._counters = Counters(store)
         self._schedule: Schedule | None = None
         self._armed: float | None = None
+        self._wasted = 0  # frames that did no work in the current hour of this socket
+        self._wasted_since = 0.0
+        self._rotations = 0  # successful rotations on the current socket
         self._dirty = False
         self._wiped = False  # storage was emptied by a purge, so nothing more is written
 
@@ -229,17 +233,33 @@ class RelayCore:
     def alarm_to_set(self) -> float | None:
         """The time to set the alarm to when it changed since the last call, else None."""
         due = self.schedule.next_alarm()
-        if due is None or due == self._armed:
-            return None
+        return None if due is None or due == self._armed else due
+
+    def alarm_armed(self, due: float) -> None:
+        """Record the alarm as set. Called only after `setAlarm` succeeded, so a failure is retried."""
         self._armed = due
-        return due
 
     def alarm_fired(self) -> None:
         self._armed = None
 
     async def complete(self, actions: list[Action], epoch: int) -> list[Action]:
         """Settle the actions that need storage: a `Rotate` becomes its answer."""
-        return [done for action in actions for done in await self._rotate(action, epoch)]
+        done = [item for action in actions for item in await self._rotate(action, epoch)]
+        return self._within_budget(done)
+
+    def _waste(self) -> None:
+        now = self._clock()
+        if now - self._wasted_since > WASTE_WINDOW_S:
+            self._wasted = 0
+            self._wasted_since = now
+        self._wasted += 1
+
+    def _within_budget(self, actions: list[Action]) -> list[Action]:
+        """Close the socket once it has sent more wasted frames in the hour than the limit allows."""
+        over = self._wasted > self.settings.limits.wasted_frames_per_hour
+        if over and not any(isinstance(action, CloseCurrent) for action in actions):
+            return [*actions, CloseCurrent(CloseCode.PROTOCOL_ERROR, "protocol error")]
+        return actions
 
     async def _rotate(self, action: Action, epoch: int) -> list[Action]:
         if not isinstance(action, Rotate):
@@ -247,7 +267,15 @@ class RelayCore:
         async with self._lock:
             if not self.is_current(epoch):
                 return []
-            stored = await self._registry.store_secret(action.secret_hash)
+            if self._registry.has_secret(action.secret_hash):
+                self._waste()  # nothing to change, so nothing is written
+                return [SendText(frames.rotated())]
+            allowed = self._rotations < self.settings.limits.rotations_per_socket
+            stored = allowed and await self._registry.store_secret(action.secret_hash)
+            if stored:
+                self._rotations += 1
+            else:
+                self._waste()
         return [SendText(frames.rotated() if stored else frames.err(ErrorCode.ROTATE_FAILED))]
 
     async def connect(
@@ -274,6 +302,9 @@ class RelayCore:
             previous = self.epoch
             self._epoch = previous + 1
             self._store.put(KEY_EPOCH, str(self._epoch))
+            self._wasted = 0
+            self._wasted_since = self._clock()
+            self._rotations = 0
             self._touch_connected(now)
             actions = self._end_all()
             self._reset_streams()
@@ -369,23 +400,26 @@ class RelayCore:
         if epoch is not None and not self.is_current(epoch):
             return []
         try:
-            frame = frames.decode_text(text)
+            frame = frames.decode_text(text, self.settings.limits.text_frame_bytes)
         except frames.FrameError:
             return self._protocol_error()
         match frame.get("type"):
             case FrameType.RES:
-                return self._on_res(frame)
+                actions = self._on_res(frame)
             case FrameType.END:
-                return self._on_end(frame["id"])
+                actions = self._on_end(frame["id"])
             case FrameType.ERR:
-                return self._on_app_err(frame)
+                actions = self._on_app_err(frame)
             case FrameType.ROTATE:
                 secret = frame["secret"]
-                if not HEX64.fullmatch(secret):
-                    return [SendText(frames.err(ErrorCode.ROTATE_FAILED))]
-                return [Rotate(sha256_hex(secret))]
+                if HEX64.fullmatch(secret):
+                    return [Rotate(sha256_hex(secret))]
+                self._waste()
+                actions = [SendText(frames.err(ErrorCode.ROTATE_FAILED))]
             case _:
-                return []
+                self._waste()
+                actions = []
+        return self._within_budget(actions)
 
     @settled
     def on_binary(self, stream_id: int, size: int, epoch: int | None = None) -> list[Action]:
@@ -398,12 +432,12 @@ class RelayCore:
             return self._protocol_error()
         stream = self._streams.get(stream_id)
         if stream is None:
-            return self._unknown(stream_id)
+            return self._within_budget(self._unknown(stream_id))
         if stream.state is StreamState.OPEN:
-            return self._order_error(stream)
+            return self._within_budget(self._order_error(stream))
         payload = size - frames.ID_BYTES
         if stream.unacked + payload > self.settings.limits.window_bytes:
-            return self._end_with_err(stream, ErrorCode.WINDOW_EXCEEDED)
+            return self._within_budget(self._end_with_err(stream, ErrorCode.WINDOW_EXCEEDED))
         stream.state = StreamState.BODY
         if stream.received == stream.drained:
             stream.progress_at = self._clock()
@@ -610,6 +644,7 @@ class RelayCore:
         status = frame["status"]
         headers = frame["headers"]
         if not (MIN_STATUS <= status <= MAX_STATUS) or not isinstance(headers, dict):
+            self._waste()
             self._close(stream_id, cancelled=True)
             return [
                 SendText(frames.err(ErrorCode.INTERNAL, stream_id)),
@@ -634,6 +669,8 @@ class RelayCore:
         stream_id = frame.get("id")
         stream = self._streams.get(stream_id) if isinstance(stream_id, int) else None
         if stream is None:
+            if not (isinstance(stream_id, int) and self._streams.was_cancelled(stream_id)):
+                self._waste()
             return []
         # An unknown code is the app's own text, so it never reaches a log line.
         code = frame["code"]
@@ -662,6 +699,7 @@ class RelayCore:
     def _unknown(self, stream_id: int) -> list[Action]:
         if self._streams.was_cancelled(stream_id):
             return []
+        self._waste()
         return [SendText(frames.err(ErrorCode.UNKNOWN_ID, stream_id))]
 
     def _order_error(self, stream: Stream) -> list[Action]:
@@ -670,6 +708,7 @@ class RelayCore:
 
     def _end_with_err(self, stream: Stream, code: ErrorCode) -> list[Action]:
         """Send the app `err` for one stream and end it. Its frames still in flight are dropped."""
+        self._waste()
         action = self._finish_failed(stream, code.value)
         self._close(stream.id, cancelled=True)
         return [SendText(frames.err(code, stream.id)), action]

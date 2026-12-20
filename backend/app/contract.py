@@ -198,7 +198,7 @@ def validate_frame(frame: dict[str, Any], where: str = "frame", lenient: bool = 
             errors.append(f"{where}: method must be GET or HEAD")
         if not frame["path"].startswith("/"):
             errors.append(f"{where}: path must start with '/'")
-        if "?" in frame["query"]:
+        if frame["query"].startswith("?"):
             errors.append(f"{where}: query must not start with '?'")
     if ftype is FrameType.ROTATE and not lenient and not HEX64.fullmatch(frame["secret"]):
         errors.append(f"{where}: secret must be 64 lowercase hex")

@@ -149,6 +149,9 @@ def rollback(
 
 def write_outputs(path: str | None, values: dict[str, str]) -> None:
     if path:
+        for key, value in values.items():
+            if "\n" in value or "\r" in value:
+                raise SystemExit(f"::error::Refusing to write {key}: the value has a line break")
         with open(path, "a", encoding="utf-8") as handle:
             for key, value in values.items():
                 handle.write(f"{key}={value}\n")

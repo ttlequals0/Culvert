@@ -459,7 +459,7 @@ def phases() -> list[tuple[str, list[str], Any, float]]:
     return [
         (
             "unconfigured production",
-            ["ENVIRONMENT:production", *blank_secrets()],
+            ["ENVIRONMENT:production", "ALLOW_HTTP:true", *blank_secrets()],
             check_unconfigured,
             90.0,
         ),

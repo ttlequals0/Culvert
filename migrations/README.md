@@ -35,8 +35,9 @@ The `deploy` job in `.github/workflows/main.yml` does every deploy. It stays off
 until the repository variable `CULVERT_DEPLOY_ENABLED` is `true`. Before turning it on:
 
 1. Create the database with `uv run pywrangler d1 create culvert`.
-2. Set the repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts and D1 edit),
-   `CLOUDFLARE_ACCOUNT_ID` and `D1_DATABASE_ID`. The job writes the database ID into
+2. Create a GitHub environment named `production` restricted to the `main` branch and set
+   these secrets on it, not on the repository: `CLOUDFLARE_API_TOKEN` (Workers Scripts and D1
+   edit), `CLOUDFLARE_ACCOUNT_ID` and `D1_DATABASE_ID`. The job writes the database ID into
    `wrangler.toml`, which keeps a placeholder in git.
 3. Run `scripts/zone_setup.py <zone> culvert.minuspod.app` once, with `--dry-run` first.
    It adds the Cache Rule that bypasses cache for the hostname and turns on Always Use HTTPS.

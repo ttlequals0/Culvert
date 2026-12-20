@@ -54,6 +54,11 @@ class Registry:
     def last_ip_hash(self) -> str | None:
         return self._store.get(KEY_IP)
 
+    def has_secret(self, secret_hash: str) -> bool:
+        """True when `secret_hash` is the one this object already stores."""
+        stored = self._store.get(KEY_SECRET_HASH)
+        return stored is not None and hashes_equal(stored, secret_hash)
+
     def overrides(self) -> Overrides:
         streams, requests, nbytes = (self._store.get(key) for key in KEY_OVERRIDES)
         return Overrides(
@@ -125,8 +130,14 @@ class Registry:
             limit = self._settings.quotas.registrations_per_ip_day
             if not await instances.register(self._db, token_hash, secret_hash, today, ip, limit):
                 # No row written: one that appeared meanwhile is left as it is, else the limit refused.
-                if await instances.lookup(self._db, token_hash) is None:
+                appeared = await instances.lookup(self._db, token_hash)
+                if appeared is None:
                     return limits.limited_answer(now)
+                if appeared.tombstone:
+                    self._store_tombstone(appeared.tombstoned_day or today)
+                    return failures.EXPIRED
+                if not hashes_equal(appeared.secret_hash, secret_hash):
+                    return failures.SECRET_REJECTED
             self._store.put(KEY_REGISTERED, today)
         elif row.tombstone:
             self._store_tombstone(row.tombstoned_day or today)
