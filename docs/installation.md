@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-First deployment of a relay on Cloudflare, step by step. To use the official relay you need none of this: turn on Culvert in MinusPod. Nothing here has run against Cloudflare yet ([status.md](status.md)).
+First deployment of a relay on Cloudflare, step by step. To use the official relay you need none of this: turn on Culvert in MinusPod. The official relay was deployed this way ([status.md](status.md)).
 
 ## Contents
 
@@ -17,7 +17,7 @@ First deployment of a relay on Cloudflare, step by step. To use the official rel
 |---|---|
 | Cloudflare account | Workers, [Durable Objects](glossary.md#durable-object) with SQLite storage, [D1](glossary.md#d1) and cron triggers. The free plan is enough to start. Its [daily caps](limitations.md#free-plan-caps) are shared with every other Worker on the account. |
 | A zone | The hostname in `wrangler.toml` must be in a zone on the account. `scripts/zone_setup.py` and the deploy job are written for a custom domain, not `workers.dev`. |
-| API tokens | A deploy token for the CI job, and a token for `scripts/zone_setup.py`. See [API tokens](#api-tokens). |
+| API tokens | A deploy token for the CI job, and a token for `scripts/zone_setup.py`. See [API tokens](#api-tokens). Wrangler cannot create tokens, so make them in the dashboard. |
 | GitHub repository | The deploy job runs from a clone on GitHub. |
 | Local tools | [uv](https://docs.astral.sh/uv/) and Python 3.14. Wrangler comes from `uv run pywrangler`. Never run `npm install`. |
 
@@ -27,7 +27,9 @@ Run every `pywrangler` command with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOU
 
 ## API tokens
 
-The deploy token, for the CI job and for the commands in steps 1 and 5:
+In the dashboard, choose Create token, then start from scratch. Permissions are added through policies, and zone permissions appear only inside a Zone policy. Cloudflare's reference uses Edit and Write for the same permission, so a label may read either.
+
+The deploy token, for the CI job and for the commands in steps 1 and 5, is one Account policy scoped to the account and one Zone policy scoped to Specified Domains, the relay's zone:
 
 | Permission | Scope | Why |
 |---|---|---|
@@ -36,15 +38,17 @@ The deploy token, for the CI job and for the commands in steps 1 and 5:
 | Zone > Workers Routes > Edit | The relay's zone | Create the custom domain that `routes` declares |
 | Zone > Zone > Read | The relay's zone | Wrangler looks the zone up by name |
 
-Cloudflare's documentation lists deploying a Worker that does not exist yet as needing more than the Editor role, so the first deploy may need a broader token. This is unverified until the first deploy.
+These four permissions are enough for everything the deploy job does on a first deploy: applying migrations, uploading a Worker that does not exist yet, creating the custom domain and its DNS record, and reading deployments in the record step. They also cover `d1 create`. The token can list the names of every zone on the account, although it can act only on the relay's zone.
 
-`scripts/zone_setup.py` needs its own token. It looks the zone up by name, reads and writes the cache ruleset, and reads and writes the `always_use_https` setting:
+`scripts/zone_setup.py` needs its own token, one Zone policy on the relay's zone. It looks the zone up by name, reads and writes the cache ruleset, and reads and writes the `always_use_https` setting:
 
 | Permission | Scope | Why |
 |---|---|---|
 | Zone > Zone > Read | The relay's zone | Zone lookup |
 | Zone > Cache Rules > Edit | The relay's zone | The `Culvert: bypass cache` rule |
 | Zone > Zone Settings > Edit | The relay's zone | Always Use HTTPS |
+
+An existing `wrangler login` sign-in can run `d1 create`, `deploy` and `secret put` locally. It cannot run `scripts/zone_setup.py`, because its scopes do not offer Cache Rules or Zone Settings.
 
 ## Steps
 
@@ -68,9 +72,7 @@ Caution: a secret set on the repository can be read by a workflow run from anoth
 | `CLOUDFLARE_ACCOUNT_ID` | Environment secret | `<account-id>` |
 | `D1_DATABASE_ID` | Environment secret | `<database-id>` from step 1 |
 | `CULVERT_URL` | Repository variable, optional | The relay's `https://` address with no path. Defaults to the official relay, so set it for any other. The version check and the rollback poll it. |
-| `CULVERT_DEPLOY_ENABLED` | Repository variable | `true` turns the deploy job on. Leave it unset until step 4. |
-
-The record step reads the live deployment with the deploy token, so the token must be able to read deployments (unverified, as above).
+| `CULVERT_DEPLOY_ENABLED` | Repository variable | `true` turns the deploy job on. Leave it unset until step 4. Once it is `true`, every push to `main` deploys, including a docs-only merge. |
 
 ### 3. Set up the zone
 
@@ -87,7 +89,7 @@ uv run python scripts/zone_setup.py <zone> relay.example.com --check
 | Setting | What the script writes | Why |
 |---|---|---|
 | Cache Rule `Culvert: bypass cache` | Expression `(http.host eq "<hostname>")`, action `set_cache_settings`, `cache` false, enabled | The relay keeps no copy. The rule stops the zone adding one. The origin's `Cache-Control` still reaches the podcast app. |
-| Always Use HTTPS | Zone setting `always_use_https` set to `on` | A backstop for an address typed by hand with `http://`. Production also answers plain `http` with 308 itself. |
+| Always Use HTTPS | Zone setting `always_use_https` set to `on` | A backstop for an address typed by hand with `http://`. With it on, the zone answers plain `http` with 301 before the Worker sees it. The Worker answers 308 itself when the setting is off. A setting that is already on is reported as no change. |
 
 - It creates the cache ruleset if the zone has none. Otherwise it adds the rule, or patches the rule with the same expression or description. It never removes or reorders other rules.
 - It reads the zone again after writing and fails if the zone still differs.
@@ -103,7 +105,7 @@ Set the secrets and the variable (`CULVERT_DEPLOY_ENABLED` to `true`). Then push
 
 ### 5. Set the Worker secrets
 
-Do this after the first deploy. Setting them before a Worker exists is untested. `secret put` goes to wrangler as described above. Generate long values with a tool that does not echo them.
+Do this after the first deploy. Setting them before a Worker exists is untested. `secret put` goes to wrangler as described above. It reads the value from standard input when piped, so a generated value never has to be typed or shown.
 
 ```bash
 uv run pywrangler secret put IP_HASH_SECRET
@@ -112,7 +114,7 @@ uv run pywrangler secret put WEBHOOK_URL
 uv run pywrangler secret put WEBHOOK_SECRET
 ```
 
-Each command prompts for the value. Until `IP_HASH_SECRET` is set, a first registration answers 503. Until `ADMIN_TOKEN` is set, the admin routes answer 404. The webhook secrets are optional. Rules for each are in [environment-variables.md](environment-variables.md#secrets).
+Each command prompts for the value unless one is piped in. Until `IP_HASH_SECRET` is set, a first registration answers 503. Until `ADMIN_TOKEN` is set, the admin routes answer 404. The webhook secrets are optional. Rules for each are in [environment-variables.md](environment-variables.md#secrets).
 
 ### 6. Check the relay
 
@@ -122,7 +124,7 @@ curl -s https://relay.example.com/v1/contract
 curl -s -H "Authorization: Bearer $ADMIN_TOKEN" https://relay.example.com/admin/v1/health
 ```
 
-`/v1/health` answers `status`, `environment`, `version` and `protocol`. The admin route answers 200 with the token and 401 without it. Then confirm in the Cloudflare dashboard that invocation logs and traces are off.
+`/v1/health` answers `status`, `environment`, `version` and `protocol`. The admin route answers 200 with the token and 401 without it or with a wrong one. Then confirm in the Cloudflare dashboard that invocation logs and traces are off. `wrangler.toml` sets them off.
 
 ## Run your own relay for MinusPod
 

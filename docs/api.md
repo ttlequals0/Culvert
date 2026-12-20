@@ -21,7 +21,7 @@ The contract has its own version, separate from the server version ([releasing.m
 | `/v1/health` | GET, HEAD | `status`, `environment`, `version`, `protocol` |
 
 - `<token>` is 64 lowercase hex characters, and the rest of the path is opaque. A path of any other shape answers 404. A method other than GET or HEAD answers 405 on a [listener](glossary.md#listener) path and 404 on `/v1/connect`, `/v1/contract` and `/v1/health`.
-- Every route answers 308 to the `https` address for a plain `http` request when `ENVIRONMENT` is `production`, and 500 `internal_error` if the Worker fails unexpectedly. These carry no body.
+- With Always Use HTTPS on, the zone answers a plain `http` request 301 before the Worker. As a backstop, every route answers 308 to the `https` address when `ENVIRONMENT` is `production`, and 500 `internal_error` if the Worker fails unexpectedly. These carry no body.
 - The relay's own answers carry `Cache-Control: no-store` and, on a listener path, the security headers. The meaning of each status and `X-Culvert` value is in [protocol.md](../contract/protocol.md#listener-responses).
 - The [kill switch](glossary.md#kill-switch) answers 429 on a listener path, and a [D1](glossary.md#d1) failure answers 503 with `Retry-After: 30`.
 

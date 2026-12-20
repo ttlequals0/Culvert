@@ -10,23 +10,23 @@ Culvert work merges in stages, one pull request per phase (0, 1, 2, 4, 6, 8), so
 
 ## Task status
 
-Nothing is deployed. `C-` rows are checked against this repository. `M-` rows live in the MinusPod repository and are not verified here, except where noted.
+The official relay is deployed and has served a real feed from one MinusPod instance. `C-` rows are checked against this repository. `M-` rows live in the MinusPod repository and are not verified here, except where noted.
 
 | Tasks | State |
 |---|---|
 | C-0.1 to C-0.4 | Done |
-| C-1.1 to C-1.3, C-1.5, C-1.7 to C-1.9 | Done in code and tests. The deploy job has never run. |
-| C-1.4 | Done locally: a 100 MiB file arrived byte for byte in 6.04 s. Not run on Cloudflare. |
-| C-1.6 | Open: the zone script is written and has never run against a zone, and nothing is deployed. |
+| C-1.1 to C-1.3, C-1.5, C-1.7 to C-1.9 | Done in code and tests. The deploy job has run twice on `main`. Its rollback has never run. |
+| C-1.4 | Done locally: a 100 MiB file arrived byte for byte in 6.04 s. Not measured on the deployed relay. |
+| C-1.6 | Done: the zone script ran against the relay's zone, and the deploy created the custom domain. A production smoke test is open. |
 | C-2.1 | Done: `scripts/load_instance.py` ([status.md](status.md#before-the-load-test)) |
-| C-2.2, C-2.3 | Open until the first deployment |
+| C-2.2, C-2.3 | Open: the relay is deployed, the load measurements have not run |
 | C-4.1 to C-4.6 | Done |
 | C-6.1 to C-6.12 | Done |
 | C-8.1 to C-8.4 | Written. The privacy claims are re-checked against the code before beta. |
 | M-0.1, M-0.2 | The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identical to `main`. |
 | M-7.8 to M-7.12 | Written and never compiled or run. |
 | M-5.7, M-7.13, M-7.14 | Shipped in MinusPod 2.104.31 |
-| B-9.1 to B-9.5 | Open: they need a deployed relay |
+| B-9.1 to B-9.5 | Open. A real feed has been fetched through the deployed relay, but no podcast app has subscribed and played through it. |
 
 ## Order and dependencies
 

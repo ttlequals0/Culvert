@@ -14,7 +14,7 @@ How a change reaches production, and how to upgrade or roll back. First-time set
 
 ## The pipeline
 
-Nothing deploys from a branch. The `deploy` job refuses to run on any ref except `refs/heads/main`. The jobs in `.github/workflows/main.yml`:
+Nothing deploys from a branch. While `CULVERT_DEPLOY_ENABLED` is `true`, every push to `main` deploys, including a docs-only merge. The `deploy` job refuses to run on any ref except `refs/heads/main`. The jobs in `.github/workflows/main.yml`:
 
 | Job | What it does |
 |---|---|
@@ -49,7 +49,7 @@ Cautions:
 
 ## Rollback
 
-The job rolls back by itself in step 7 of the deploy job. It cannot when the Worker was not deployed in the run, when this is the first deploy, or when the live Worker did not answer a healthy `/v1/health` beforehand. The rollback is untested on Cloudflare.
+The job rolls back by itself in step 7 of the deploy job. It cannot when the Worker was not deployed in the run, when this is the first deploy, or when the live Worker did not answer a healthy `/v1/health` beforehand. The first deploy has no rollback target and warns. The rollback itself has never run.
 
 ## Deploying by hand
 

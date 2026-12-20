@@ -38,6 +38,7 @@ As understood from Cloudflare's published limits. Check them against the current
 
 ## Known gaps
 
+- A relay object stays where it was created ([how it works](how-it-works.md#relay-location)). A server moved to another continent keeps its old placement, and the only way to move it is a reset, which changes every remote URL.
 - There is no live socket count. The admin health route reports instances seen today.
 - The kill switch does not close open sockets. Their requests are refused at the Worker, and the sockets close when the instance disconnects.
 - Clearing the `KILL_SWITCH` var needs a deploy. Clearing the runtime flag does not.

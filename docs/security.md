@@ -33,6 +33,7 @@ The relay passes the listener's IP and user agent to MinusPod, which uses them f
 - MinusPod keeps all three values encrypted in its settings table, so a database backup holds them. Restoring with the saved encryption key brings back the same URLs.
 - Worker secrets are never part of settings, so a settings value cannot leak one. A secret under 32 characters counts as unset ([environment-variables.md](environment-variables.md#secrets)).
 - The admin token and signatures are compared in constant time.
+- The deploy token acts on one zone, but it can list the names of every zone on the account. Keep it in the `production` environment only.
 
 ## Stores and which one wins
 
@@ -49,7 +50,7 @@ A tombstone in either store wins over its absence in the other, because it only 
 ## Hardening
 
 - Every listener response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`, because all instances share one origin and none may serve markup or script there. An origin cannot send either.
-- Production answers plain `http` with 308, and the relay's own answers carry `Cache-Control: no-store`.
+- Plain `http` is answered 301 by the zone with Always Use HTTPS on, and 308 by the Worker as the backstop. The relay's own answers carry `Cache-Control: no-store`.
 - Invocation logs and traces are off, because they store headers and client addresses.
 - The webhook sender does not follow redirects. Ban reasons cannot hold an address or a long hex value, and the ban route never echoes its input.
 - No exception leaves the Worker or an object: it is logged by class name and answered 500.

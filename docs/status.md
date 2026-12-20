@@ -4,7 +4,7 @@
 
 What is built, how far it has been checked, what is measured and what is open. Server version 0.0.2, contract 0.1.0, admin contract 0.1.0.
 
-Nothing is deployed. Nothing has run against Cloudflare. Every check below ran on the test suite or on a local `pywrangler dev` Worker (local workerd). The deployment waits on the maintainer's Cloudflare setup ([installation.md](installation.md)): the [D1](glossary.md#d1) database, the `production` environment and its secrets, the zone settings, the deploy switch and the Worker secrets. Task order is in [build-plan.md](build-plan.md).
+The official relay is deployed at version 0.0.2 and has served a real feed from one MinusPod instance, fetched with gzip, brotli and no encoding. Most checks below ran on the test suite or on a local `pywrangler dev` Worker (local workerd). Not yet done on the deployed relay: the load measurements (C-2.2, C-2.3), a production smoke test, a rollback, and a podcast app subscribing and playing through the relay end to end. Task order is in [build-plan.md](build-plan.md).
 
 ## Contents
 
@@ -13,7 +13,7 @@ Nothing is deployed. Nothing has run against Cloudflare. Every check below ran o
 - [Not verified on the deployed runtime](#not-verified-on-the-deployed-runtime)
 - [Measurements](#measurements)
 - [Provisional limit defaults](#provisional-limit-defaults)
-- [Before the first deploy](#before-the-first-deploy)
+- [First deploy](#first-deploy)
 - [Before the load test](#before-the-load-test)
 
 ## Built
@@ -21,7 +21,7 @@ Nothing is deployed. Nothing has run against Cloudflare. Every check below ran o
 The relay is built through the operations layer. Each item is in code and covered by tests, in `backend/`, `contract/`, `scripts/` and `.github/`:
 
 - The contract: frame specification, HTTP routes, fixtures, version 0.1.0.
-- The Worker: path and method checks, `/v1/health`, `/v1/contract`, the 308 to https in production, and the D1 lookup that wakes no Durable Object for a 404, 410, 429 (ban or kill switch) or 503 (D1 failure).
+- The Worker: path and method checks, `/v1/health`, `/v1/contract`, the 308 to https in production (the zone answers 301 first while Always Use HTTPS is on), and the D1 lookup that wakes no Durable Object for a 404, 410, 429 (ban or kill switch) or 503 (D1 failure).
 - The Durable Object: Hibernation WebSocket, first-wins registration, secret check, one socket per instance (4001), close 1011 when accepting fails, rotation (D1 first), idle expiry with a tombstone (4004), optional purge, and D1 and object repair on connect and daily.
 - Streaming: GET and HEAD, ranges and conditional requests, multiplexing, the stream cap, window enforcement, `ack`, `cancel`, the stall, idle and lifetime ends, the text frame, wasted frame and rotation caps, and failure mapping with `X-Culvert`.
 - Limits: daily requests and bytes with per-instance overrides, the registration limit, the kill switch (var and runtime flag), close code 4002.
@@ -49,7 +49,6 @@ The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identi
 ## Not verified on the deployed runtime
 
 - Cost of the serve-time link rewrite on a real MinusPod instance.
-- Gzipped RSS passes through without the Worker re-encoding it.
 - CPU per frame for a Python Durable Object relaying 256 KiB frames on the free plan.
 - Wake latency from hibernation with standard-library imports only.
 - Latency the D1 lookup adds to a listener request.
@@ -58,9 +57,8 @@ The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identi
 - In-flight streams at a redeploy: that the deployed relay ends them with no close code and that the app reconnects.
 - Whether the Durable Object stays in memory for the whole of a slow listener's response, so the stall timer fires.
 - Alarm retry after a failure on a deployed object.
-- That invocation logs and traces are off on the deployed Worker. Only the configuration says so.
-- That the deploy job's rollback works.
-- That the deploy token in [installation.md](installation.md#api-tokens) is enough for the first deploy. Cloudflare's documentation lists deploying a new Worker as needing more than the Editor role.
+- That invocation logs and traces are off on the deployed Worker. Only the configuration says so, and nobody has confirmed it in the dashboard.
+- That the deploy job's rollback works. It has never run.
 - On macOS, that the bundled Python trusts the relay's certificate.
 - Pocket Casts accepts feed and audio URLs at the lengths in [how it works](how-it-works.md#remote-urls).
 - No other project or trademark already uses the name Culvert.
@@ -85,14 +83,17 @@ Not measured: CPU per frame, wake latency, D1 lookup latency, one large episode 
 
 `DAILY_REQUESTS` (2000), `DAILY_BYTES` (2 GiB) and `REGISTRATIONS_PER_IP_DAY` (5) are conservative placeholders. The open item stays open until the load test sets them (B-9.3). See [configuration.md](configuration.md#provisional-limits).
 
-## Before the first deploy
+## First deploy
 
-1. Create the D1 database, the `production` environment restricted to `main` with its secrets, and the repository variables ([installation.md](installation.md)).
-2. Run `scripts/zone_setup.py` with `--dry-run`, then for real, then with `--check`.
-3. Create the tokens listed in [installation.md](installation.md#api-tokens). The first deploy may need a broader token.
-4. Set `CULVERT_DEPLOY_ENABLED` to `true`, deploy, then set the Worker secrets.
-5. Check `/v1/health`, `/v1/contract` and the admin routes on the deployed hostname.
-6. Confirm in the dashboard that invocation logs and traces are off.
+Checked on the deployed relay:
+
+- The deploy token in [installation.md](installation.md#api-tokens) is enough for a first deploy: migrations, a Worker that did not exist yet, the custom domain and its DNS record, and the record step.
+- `scripts/zone_setup.py` ran as documented (dry run, apply and `--check` exit 0) and created the cache ruleset with its single rule. Always Use HTTPS was already on and the script reported no change.
+- With Always Use HTTPS on, a plain `http` request is answered 301 by the zone. The Worker's 308 is the backstop.
+- Worker secrets set after the first deploy work. After `ADMIN_TOKEN` was set the admin health route went from 404 to 200 with the token and 401 without or with a wrong one. Setting them before a Worker exists is still untested.
+- The first deploy warned of no rollback target. The second deploy (0.0.2) had one and did not need it.
+
+Still open: confirm in the dashboard that invocation logs and traces are off, and the items under [not verified](#not-verified-on-the-deployed-runtime).
 
 Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps). The version in `backend/app/version.py` is `0.0.2`, and the deploy health check compares with it.
 

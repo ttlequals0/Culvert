@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-This page says what the relay can see, what it keeps and for how long. The technical side is in [security.md](security.md). Culvert is not deployed yet, so this is how the service is designed to behave.
+This page says what the relay can see, what it keeps and for how long. The technical side is in [security.md](security.md). The relay is deployed. This is how it is designed to behave. What is checked on the deployed runtime is in [status.md](status.md).
 
 ## In short
 

@@ -4,7 +4,7 @@
 
 This covers the relay the project runs at `culvert.minuspod.app`. Someone who runs their own relay sets their own rules.
 
-Culvert is not deployed yet. These rules apply once it is.
+These rules apply to every server that uses it.
 
 ## What the relay is for
 
