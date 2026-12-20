@@ -31,7 +31,7 @@ The relay is built through the operations layer. Each item is in code and covere
 
 Not built:
 
-- The load test itself (phase 2). Its script, `scripts/load_instance.py` (C-2.1), is written.
+- The load test (phase 2). Its script, `scripts/load_instance.py`, is written.
 - Any MinusPod client work. It lives in the MinusPod repository, and its macOS pieces (M-7.8 to M-7.12) are written and have never been compiled or run.
 - A daily D1 export, which is optional.
 
@@ -113,8 +113,6 @@ Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps)
 | `--self-test` | off | Run against a local dev Worker |
 
 The script refuses a host other than `127.0.0.1`, `localhost` or `::1` without `--i-own-this-relay`. A remote run is capped at 5 instances, the relay's default registrations per network per day. There is no unregister path, so test registrations stay until idle expiry or an operator ban. The smoke job runs the script's `--self-test`.
-
-Before the run:
 
 - Decide what the run may spend. A load test uses the account's daily free caps, which other Workers share. State the expected consumption before running it.
 - Measure CPU per frame, wake delay after idle, D1 lookup latency, one large episode, eight streams and a slow listener.
