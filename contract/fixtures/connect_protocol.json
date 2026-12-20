@@ -1,6 +1,6 @@
 {
   "name": "connect_protocol",
-  "contract": "0.2.0",
+  "contract": "0.3.0",
   "description": "The relay does not speak the requested protocol number: 426 and protocol.",
   "steps": [
     {

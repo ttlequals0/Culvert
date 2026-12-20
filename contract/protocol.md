@@ -41,10 +41,22 @@ An unseen token registers on its first authenticated connect (trust on first use
 | 4002 | relay | Banned or over a limit. Sent when the instance passes its daily byte limit mid-stream, when its last open stream ends over the daily request limit, and when an operator bans it or lowers a limit it has already passed. A connect right after gets 429. |
 | 4003 | relay | Protocol error, sent after an `err` frame with no `id`. |
 | 4004 | relay | The address expired while the socket was open: the relay's record of it was marked expired by an operator, and the daily check found out. An instance that is connected is never idle, so the idle period alone never sends this. A connect right after gets 410. |
+| 4005 | relay | Unresponsive: the app had been sending `ping` and then sent none for the stale limit. Sent when a listener request finds the socket silent for longer than that. The listener gets 503 `offline` at once. The app reconnects with backoff. |
 
 ## Keepalive
 
-The app keeps the socket alive with WebSocket control-frame pings (RFC 6455, section 5.5.2). The relay's platform answers each ping with a pong by itself: the relay code never sees one, and an idle Durable Object stays hibernated. There are no ping or pong frames in this protocol and the relay sends no pings of its own. The relay does not ask for a particular interval. The app picks one short enough to notice a dead socket, and closes and reconnects when a pong does not come back in time.
+The app keeps the socket alive with WebSocket control-frame pings (RFC 6455, section 5.5.2). The relay's platform answers each ping with a pong by itself: the relay code never sees one, and an idle Durable Object stays hibernated. The relay sends no pings of its own.
+
+A control-frame ping proves the connection to the edge, not that the app is still reachable, and a socket on a machine that went to sleep can stay attached. So the relay also offers a text heartbeat, described below.
+
+### Heartbeat
+
+The `ready` frame may carry `heartbeat`, an object with `intervalSeconds`. When it is present, the app sends the text frame `ping` (exactly those 4 bytes, not JSON) every `intervalSeconds`. The platform answers each one with the text frame `pong`, again without waking the object, and records when it did.
+
+- The app MUST NOT send `ping` unless `ready.heartbeat` was present.
+- The relay MUST tolerate an app that never pings. A socket that has never been answered a `ping` is not checked by the heartbeat.
+- A listener request that finds a socket whose last `pong` is older than the stale limit (3 times `intervalSeconds`, 60 seconds by default) treats the instance as offline: it closes that socket with 4005 and answers the listener 503 `offline` without waiting. A socket that has not been answered yet is not checked, so a new connection has time to send its first `ping`.
+- The app may treat a missing `pong` as a dead socket and reconnect. The stale limit is a relay setting and is not reported in `ready`.
 
 ## Frames
 
@@ -65,9 +77,10 @@ Relay to app, once, right after the upgrade. The limits in force.
 | `windowBytes` | integer | yes | Most bytes sent and not yet acknowledged, per stream. |
 | `chunkBytes` | integer | yes | Largest payload of one binary frame. |
 | `idleExpiryDays` | integer | yes | Days without a connect before the registration expires. |
+| `heartbeat` | object | no | Present when the relay answers the text `ping`. `intervalSeconds` (integer): how often the app sends it. An app that does not know the field ignores it and never pings. |
 
 ```json
-{"type": "ready", "protocol": 1, "contract": "0.2.0", "maxStreams": 8, "windowBytes": 4194304, "chunkBytes": 262144, "idleExpiryDays": 90}
+{"type": "ready", "protocol": 1, "contract": "0.3.0", "maxStreams": 8, "windowBytes": 4194304, "chunkBytes": 262144, "idleExpiryDays": 90, "heartbeat": {"intervalSeconds": 20}}
 ```
 
 ### `req`
@@ -232,7 +245,7 @@ The relay's own answers carry `Cache-Control: no-store`. In production a plain `
 
 Every listener response, the origin's and the relay's own, carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`. The relay sets both itself; an origin cannot send either, because neither is in the returned allowlist. All instances share one origin, so no instance may serve markup or script there. Content types and `Content-Disposition` are not restricted.
 
-A socket that drops mid-stream aborts the response, and one that drops or is replaced before `res` answers 503 `offline`. The podcast app resumes with `Range`.
+A socket that drops mid-stream aborts the response, and one that drops or is replaced before `res` answers 503 `offline`. So does a socket found silent by the heartbeat. The podcast app resumes with `Range`.
 
 ## Limits
 
@@ -253,12 +266,14 @@ The relay reports its limits in `ready`. The defaults:
 | Time to `res` | 30 seconds |
 | Ack interval | 1048576 bytes (1 MiB) drained |
 | Stall timeout | 60 seconds |
+| Heartbeat interval | 20 seconds, reported in `ready` |
+| Heartbeat stale limit | 60 seconds |
 | Minimum drain per stall window | 65536 bytes |
 | Stream lifetime cap | 21600 seconds (6 hours) |
 
 The window, chunk and stream limits are served at `GET /v1/contract`. The daily numbers are placeholders until the load test and are not part of the contract: an operator can change them, and a relay can give one instance different values. `ready` reports the stream limit that applies to that instance. The daily limits reset at UTC midnight and are best effort: a stream the platform cuts off is not counted, and an instance may pass a limit by up to one frame. A listener over a limit gets 429 until the reset. An expired address answers 410 to listeners and to a connect and cannot be registered again. The relay refuses to start with a `chunkBytes` or an ack interval larger than `windowBytes`.
 
-The stall timeout, minimum drain and lifetime cap are relay settings, not reported in `ready`. The relay ends a stream with `cancel`, aborts the response and frees the slot when:
+The stall timeout, minimum drain, lifetime cap and heartbeat stale limit are relay settings, not reported in `ready`. The relay ends a stream with `cancel`, aborts the response and frees the slot when:
 
 - bytes wait for the listener and it drained fewer than the minimum drain (or all that was left) over one stall window (stalled);
 - nothing waits for the listener and the app sent no frame for the stream for one stall timeout, including a bodyless response it never ends with `end` (idle);

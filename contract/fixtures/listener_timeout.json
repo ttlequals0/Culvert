@@ -1,6 +1,6 @@
 {
   "name": "listener_timeout",
-  "contract": "0.2.0",
+  "contract": "0.3.0",
   "description": "No res within 30 seconds: the relay sends err timeout for the id and the listener gets 504 with X-Culvert timeout.",
   "steps": [
     {
@@ -25,11 +25,14 @@
       "frame": {
         "type": "ready",
         "protocol": 1,
-        "contract": "0.2.0",
+        "contract": "0.3.0",
         "maxStreams": 8,
         "windowBytes": 4194304,
         "chunkBytes": 262144,
-        "idleExpiryDays": 90
+        "idleExpiryDays": 90,
+        "heartbeat": {
+          "intervalSeconds": 20
+        }
       }
     },
     {

@@ -230,6 +230,18 @@ class RelayCore:
             return limits.limited_answer(now)
         return None
 
+    def heartbeat_stale(self, last_ping_at: float | None) -> bool:
+        """True when a socket that has pinged went silent for longer than the stale limit."""
+        if last_ping_at is None:
+            return False  # a client that never pinged is not judged
+        return self._wall() - last_ping_at > self.settings.limits.heartbeat_stale_after_s
+
+    def on_stale(self) -> list[Action]:
+        """Drop a silent socket: end its streams and close it. The listener then sees offline."""
+        actions = self._end_all()
+        self._reset_streams()
+        return self.settle([*actions, CloseAll(CloseCode.UNRESPONSIVE, "unresponsive")])
+
     def alarm_to_set(self) -> float | None:
         """The time to set the alarm to when it changed since the last call, else None."""
         due = self.schedule.next_alarm()

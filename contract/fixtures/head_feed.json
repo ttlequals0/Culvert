@@ -1,6 +1,6 @@
 {
   "name": "head_feed",
-  "contract": "0.2.0",
+  "contract": "0.3.0",
   "description": "HEAD of an episode: res then end, no binary frames, Content-Length passes through.",
   "steps": [
     {
@@ -25,11 +25,14 @@
       "frame": {
         "type": "ready",
         "protocol": 1,
-        "contract": "0.2.0",
+        "contract": "0.3.0",
         "maxStreams": 8,
         "windowBytes": 4194304,
         "chunkBytes": 262144,
-        "idleExpiryDays": 90
+        "idleExpiryDays": 90,
+        "heartbeat": {
+          "intervalSeconds": 20
+        }
       }
     },
     {

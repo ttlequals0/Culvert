@@ -29,12 +29,16 @@ class Limits:
     text_frame_bytes: int = 64 * KIB
     wasted_frames_per_hour: int = 200
     rotations_per_socket: int = 5
+    heartbeat_interval_s: int = 20
+    heartbeat_stale_after_s: int = 60
 
     def __post_init__(self) -> None:
         if self.chunk_bytes > self.window_bytes:
             raise ValueError("CHUNK_BYTES must not exceed WINDOW_BYTES")
         if self.ack_every_bytes > self.window_bytes:
             raise ValueError("ACK_EVERY_BYTES must not exceed WINDOW_BYTES")
+        if self.heartbeat_stale_after_s <= self.heartbeat_interval_s:
+            raise ValueError("HEARTBEAT_STALE_AFTER_S must exceed HEARTBEAT_INTERVAL_S")
 
 
 @dataclass(frozen=True)
@@ -140,6 +144,8 @@ LIMIT_VARS = {
     "TEXT_FRAME_BYTES": "text_frame_bytes",
     "WASTED_FRAMES_PER_HOUR": "wasted_frames_per_hour",
     "ROTATIONS_PER_SOCKET": "rotations_per_socket",
+    "HEARTBEAT_INTERVAL_S": "heartbeat_interval_s",
+    "HEARTBEAT_STALE_AFTER_S": "heartbeat_stale_after_s",
 }
 RETENTION_VARS = {
     "IDLE_EXPIRY_DAYS": "idle_expiry_days",

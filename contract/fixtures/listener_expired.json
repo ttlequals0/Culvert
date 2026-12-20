@@ -1,6 +1,6 @@
 {
   "name": "listener_expired",
-  "contract": "0.2.0",
+  "contract": "0.3.0",
   "description": "A tombstoned token: 410 expired from the Worker, no socket involved.",
   "steps": [
     {

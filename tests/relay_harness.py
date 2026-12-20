@@ -41,6 +41,7 @@ class Sock:
     conn: str
     epoch: int
     open: bool = True
+    last_ping: float | None = None
 
 
 @dataclass
@@ -88,6 +89,12 @@ class Harness:
 
     def open_socks(self, token_hash: str) -> list[Sock]:
         return [s for s in self.socks.get(token_hash, []) if s.open]
+
+    def ping(self, token_hash: str, conn: str) -> None:
+        """The runtime answers a ping itself: the socket's timestamp moves and a pong goes back."""
+        sock = [s for s in self.open_socks(token_hash) if s.conn == conn][0]
+        sock.last_ping = self.now
+        self.events.append(("pong", conn))
 
     async def connect(self, conn: str, headers: dict[str, str]) -> None:
         token = headers.get("x-culvert-token", "")
@@ -158,9 +165,11 @@ class Harness:
             self.respond(0, handoff.status, handoff.headers, b"")
             return None
         core = self.core_for(handoff)
-        opened = core.open_stream(
-            method, route.rest, query, headers.get, ip, bool(self.open_socks(handoff))
-        )
+        socks = self.open_socks(handoff)
+        if socks and core.heartbeat_stale(socks[-1].last_ping):
+            self.apply(handoff, core.on_stale(), None)
+            socks = []
+        opened = core.open_stream(method, route.rest, query, headers.get, ip, bool(socks))
         if isinstance(opened, failures.Answer):
             self.respond(0, opened.status, opened.headers, b"")
             return None

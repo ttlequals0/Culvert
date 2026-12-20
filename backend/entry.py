@@ -20,6 +20,7 @@ from js import (  # type: ignore[import-not-found]
     TransformStream,
     Uint8Array,
     WebSocketPair,
+    WebSocketRequestResponsePair,
 )
 from js import Request as JsRequest
 from js import Response as JsResponse
@@ -38,7 +39,7 @@ from app.api.listener import (
 )
 from app.api.router import Route, RouteKind, classify
 from app.config import Secrets, Settings, secrets_from_vars, settings_from_vars
-from app.contract import CONNECT_HEADERS
+from app.contract import CONNECT_HEADERS, PING_TEXT, PONG_TEXT
 from app.core import failures
 from app.core.connect import parse_connect
 from app.core.database import D1Database
@@ -266,6 +267,13 @@ class Relay(DurableObject):  # type: ignore[misc]
             SqlKeyValue(run), D1Database(env.DB), load_settings(env), secrets=load_secrets(env)
         )
         self.pending = PendingTable()
+        # Answered by the runtime without waking the object. Set on every wake, as the docs require.
+        ctx.setWebSocketAutoResponse(WebSocketRequestResponsePair.new(PING_TEXT, PONG_TEXT))
+
+    def last_ping_at(self, ws: Any) -> float | None:
+        """When the runtime last answered a ping on this socket, as epoch seconds, or None."""
+        stamp = self.ctx.getWebSocketAutoResponseTimestamp(ws)
+        return float(stamp.getTime()) / 1000 if stamp else None  # JS null is falsy
 
     async def arm(self) -> None:
         """Set the object's one alarm to the earliest due job when that changed."""
@@ -342,6 +350,9 @@ class Relay(DurableObject):  # type: ignore[misc]
 
     async def listen(self, request: Any, route: Route) -> Any:
         sock = self.current_socket()
+        if sock is not None and self.core.heartbeat_stale(self.last_ping_at(sock)):
+            await self.run(self.core.on_stale(), int(attachment(sock)["epoch"]))
+            sock = None
         if sock is not None:
             self.core.restore(int(attachment(sock).get("next_id", 1)))
         client_ip = request.headers.get("cf-connecting-ip") or ""

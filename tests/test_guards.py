@@ -247,9 +247,11 @@ def test_no_log_call_includes_a_request_detail() -> None:
     assert seen >= 1
 
 
-def test_no_text_keepalive_pair_is_registered() -> None:
-    # Keepalive is the WebSocket control-frame ping, which the runtime answers itself.
-    assert "setWebSocketAutoResponse" not in (BACKEND / "entry.py").read_text()
+def test_the_only_auto_response_pair_is_ping_and_pong() -> None:
+    # Any other pair would answer a client frame without the object, and without a count.
+    text = (BACKEND / "entry.py").read_text()
+    assert text.count("setWebSocketAutoResponse") == 1
+    assert "WebSocketRequestResponsePair.new(PING_TEXT, PONG_TEXT)" in text
 
 
 def test_only_the_entry_point_writes_log_lines() -> None:

@@ -80,6 +80,7 @@ def ready(limits: Limits, idle_expiry_days: int) -> str:
             "windowBytes": limits.window_bytes,
             "chunkBytes": limits.chunk_bytes,
             "idleExpiryDays": idle_expiry_days,
+            "heartbeat": {"intervalSeconds": limits.heartbeat_interval_s},
         }
     )
 

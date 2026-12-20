@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-What is built, how far it has been checked, what is measured and what is open. Server version 0.0.3, contract 0.2.0, admin contract 0.1.0.
+What is built, how far it has been checked, what is measured and what is open. Server version 0.0.4, contract 0.3.0, admin contract 0.1.0.
 
 The official relay is deployed at version 0.0.2 and has served a real feed from one MinusPod instance, fetched with gzip, brotli and no encoding. Most checks below ran on the test suite or on a local `pywrangler dev` Worker (local workerd). Not yet done on the deployed relay: the load measurements (C-2.2, C-2.3), a production smoke test, a rollback, and a podcast app subscribing and playing through the relay end to end. Task order is in [build-plan.md](build-plan.md).
 
@@ -20,7 +20,7 @@ The official relay is deployed at version 0.0.2 and has served a real feed from 
 
 The relay is built through the operations layer. Each item is in code and covered by tests, in `backend/`, `contract/`, `scripts/` and `.github/`:
 
-- The contract: frame specification, HTTP routes, fixtures, version 0.2.0.
+- The contract: frame specification, HTTP routes, fixtures, version 0.3.0.
 - The Worker: path and method checks, `/v1/health`, `/v1/contract`, the 308 to https in production (the zone answers 301 first while Always Use HTTPS is on), and the D1 lookup that wakes no Durable Object for a 404, 410, 429 (ban or kill switch) or 503 (D1 failure).
 - The Durable Object: Hibernation WebSocket, first-wins registration, secret check, one socket per instance (4001), close 1011 when accepting fails, rotation (D1 first), idle expiry with a tombstone (4004), optional purge, and D1 and object repair on connect and daily.
 - Streaming: GET and HEAD, ranges and conditional requests, multiplexing, the stream cap, window enforcement, `ack`, `cancel`, the stall, idle and lifetime ends, the text frame, wasted frame and rotation caps, and failure mapping with `X-Culvert`.
@@ -53,6 +53,7 @@ The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identi
 - Wake latency from hibernation with standard-library imports only.
 - Latency the D1 lookup adds to a listener request.
 - Hibernation holds across idle periods at the chosen keepalive interval.
+- That the text `ping` auto-response timestamp survives hibernation and an object eviction on the deployed runtime. Only local workerd has been checked.
 - How long the edge keeps a silent WebSocket open, and that the app's 30 second ping keeps a hibernated object hibernated.
 - In-flight streams at a redeploy: that the deployed relay ends them with no close code and that the app reconnects.
 - Whether the Durable Object stays in memory for the whole of a slow listener's response, so the stall timer fires.
@@ -95,7 +96,7 @@ Checked on the deployed relay:
 
 Still open: confirm in the dashboard that invocation logs and traces are off, and the items under [not verified](#not-verified-on-the-deployed-runtime).
 
-Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps). The version in `backend/app/version.py` is `0.0.3`, and the deploy health check compares with it.
+Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps). The version in `backend/app/version.py` is `0.0.4`, and the deploy health check compares with it.
 
 ## Before the load test
 

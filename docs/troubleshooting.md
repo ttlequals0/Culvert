@@ -20,10 +20,10 @@ By symptom. `X-Culvert` is the response header the relay sets on its own answers
 | 410 | `expired` | The address is tombstoned after idle expiry or an operator action. | The owner resets the address in MinusPod. |
 | 429 | `limited` | The instance is banned, over a daily limit, at its stream cap, or the [kill switch](glossary.md#kill-switch) is on. | Read `Retry-After`: 5 seconds is the stream cap, `KILL_SWITCH_RETRY_S` (900 by default) is the kill switch, otherwise it is the time to the next UTC midnight. Check `GET /admin/v1/instances/<token-hash>`. |
 | 502 | `origin_error` | The app sent an `err` before its `res`, a `res` with a status outside 200 to 599, or could not produce a response. | Check the MinusPod log and load. |
-| 503 | `offline` | The instance is registered but has no socket, or its socket dropped or was replaced before `res`. `Retry-After: 300`. | Check that MinusPod is running and online. |
+| 503 | `offline` | The instance is registered but has no socket, its socket dropped or was replaced before `res`, or its socket was silent for more than `HEARTBEAT_STALE_AFTER_S`. `Retry-After: 300`. | Check that MinusPod is running and online. |
 | 503 | none | The origin's own 503, for example an episode still processing, with the origin's `Retry-After`. | Wait. It is MinusPod, not the relay. |
 | 503 | none | The Worker could not read the token row in D1. `Retry-After: 30`. The log line has route `listener` and the exception type name in `error`. | Check Cloudflare's status for D1. |
-| 504 | `timeout` | No `res` within `RESPONSE_HEAD_TIMEOUT_S`. | Check MinusPod load. |
+| 504 | `timeout` | No `res` within `RESPONSE_HEAD_TIMEOUT_S`. An app that does not send the heartbeat `ping` can also cause it: the relay cannot tell that its socket is dead. | Check MinusPod load, and that the app is a version that sends the heartbeat. |
 | 301 | none | A plain `http` request, answered by the zone's Always Use HTTPS before the Worker. The Worker's own 308 is the backstop when the setting is off. | Use the `https` address. |
 | 308 | none | A plain `http` request that reached the Worker in production. | Use the `https` address. |
 | 500 | none | An unexpected failure, logged by exception class name. | Check the Worker logs. |
@@ -48,6 +48,7 @@ Statuses are in [protocol.md](../contract/protocol.md#connect). Causes:
 | 4002 | Banned or over a limit | See the 429 row above. |
 | 4003 | Protocol error | The app sent a bad frame, a text frame over `TEXT_FRAME_BYTES`, or more than `WASTED_FRAMES_PER_HOUR` [wasted frames](glossary.md#wasted-frame). |
 | 4004 | The address expired while open | An operator tombstoned it. A connect now gets 410. |
+| 4005 | The app stopped sending the heartbeat `ping` | The machine slept or lost its network. The app reconnects on its own. |
 | 1011 | The relay failed while accepting the connection | The app reconnects with backoff. |
 | `stalled` | Stream cancelled | The [listener](glossary.md#listener) drained under `MIN_DRAIN_BYTES` in a `STALL_TIMEOUT_S` window while bytes waited. |
 | `idle` | Stream cancelled | The app sent nothing for `STALL_TIMEOUT_S` with nothing waiting, including a bodyless response it never ended with `end`. |

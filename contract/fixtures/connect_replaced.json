@@ -1,6 +1,6 @@
 {
   "name": "connect_replaced",
-  "contract": "0.2.0",
+  "contract": "0.3.0",
   "description": "A second connect for the same token closes the first socket with 4001.",
   "steps": [
     {
@@ -27,11 +27,14 @@
       "frame": {
         "type": "ready",
         "protocol": 1,
-        "contract": "0.2.0",
+        "contract": "0.3.0",
         "maxStreams": 8,
         "windowBytes": 4194304,
         "chunkBytes": 262144,
-        "idleExpiryDays": 90
+        "idleExpiryDays": 90,
+        "heartbeat": {
+          "intervalSeconds": 20
+        }
       },
       "conn": "1"
     },
@@ -59,11 +62,14 @@
       "frame": {
         "type": "ready",
         "protocol": 1,
-        "contract": "0.2.0",
+        "contract": "0.3.0",
         "maxStreams": 8,
         "windowBytes": 4194304,
         "chunkBytes": 262144,
-        "idleExpiryDays": 90
+        "idleExpiryDays": 90,
+        "heartbeat": {
+          "intervalSeconds": 20
+        }
       },
       "conn": "2"
     },

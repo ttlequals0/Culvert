@@ -36,6 +36,7 @@ def test_ready_frame_reports_limits_and_contract() -> None:
         "windowBytes": 4194304,
         "chunkBytes": 262144,
         "idleExpiryDays": 90,
+        "heartbeat": {"intervalSeconds": 20},
     }
 
 

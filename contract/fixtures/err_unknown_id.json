@@ -1,6 +1,6 @@
 {
   "name": "err_unknown_id",
-  "contract": "0.2.0",
+  "contract": "0.3.0",
   "description": "The app refers to an id that is not open: err unknown_id, and the socket stays open.",
   "steps": [
     {
@@ -25,11 +25,14 @@
       "frame": {
         "type": "ready",
         "protocol": 1,
-        "contract": "0.2.0",
+        "contract": "0.3.0",
         "maxStreams": 8,
         "windowBytes": 4194304,
         "chunkBytes": 262144,
-        "idleExpiryDays": 90
+        "idleExpiryDays": 90,
+        "heartbeat": {
+          "intervalSeconds": 20
+        }
       }
     },
     {
