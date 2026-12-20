@@ -24,6 +24,8 @@ class Limits:
     ack_every_bytes: int = 1 * MIB
     response_head_timeout_s: int = 30
     stall_timeout_s: int = 60
+    min_drain_bytes: int = 65536
+    stream_max_seconds: int = 21600
     text_frame_bytes: int = 64 * KIB
     wasted_frames_per_hour: int = 200
     rotations_per_socket: int = 5
@@ -133,6 +135,8 @@ LIMIT_VARS = {
     "ACK_EVERY_BYTES": "ack_every_bytes",
     "RESPONSE_HEAD_TIMEOUT_S": "response_head_timeout_s",
     "STALL_TIMEOUT_S": "stall_timeout_s",
+    "MIN_DRAIN_BYTES": "min_drain_bytes",
+    "STREAM_MAX_SECONDS": "stream_max_seconds",
     "TEXT_FRAME_BYTES": "text_frame_bytes",
     "WASTED_FRAMES_PER_HOUR": "wasted_frames_per_hour",
     "ROTATIONS_PER_SOCKET": "rotations_per_socket",

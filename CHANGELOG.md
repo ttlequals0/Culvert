@@ -15,6 +15,8 @@ has its own version, in `contract/README.md`.
 - A connect with malformed headers is refused before the D1 kill switch read.
 - Registration refuses a row that appeared during the attempt when it is tombstoned or holds another secret, and the D1 self-heal write never clears a tombstone.
 - The object records its alarm as set only after `setAlarm` succeeds, so a failed call is retried.
+- A stream whose listener drains fewer than `MIN_DRAIN_BYTES` (65536) in a `STALL_TIMEOUT_S` window while bytes wait for it is now ended like a stalled one, so a trickle no longer holds a stream slot.
+- A stream older than `STREAM_MAX_SECONDS` (21600) is ended the same way, however fast it drains, with the error class `lifetime`.
 - A listener request that fails after its stream opened now releases the stream and tells the app to cancel, instead of holding one of the 8 stream slots.
 - A connect that fails after the socket was accepted now closes that socket with 1011, so the app reconnects instead of waiting on a socket that never got its ready frame.
 - The operator webhook does not follow redirects, treats a 3xx as a failed delivery and gives up after 10 seconds.
@@ -43,7 +45,7 @@ has its own version, in `contract/README.md`.
 - A CI job compares the Worker packages a fresh sync resolves with the ones the smoke test ran, and the deploy job repeats the comparison before it touches production.
 
 - The relay enforces the flow-control window: a binary frame that would take a stream past `windowBytes` unacknowledged is dropped, the app gets `err` `window_exceeded` with the stream id, and the response is aborted. Frames still in flight for an id the relay ended are dropped without an error.
-- A stream whose listener drains nothing for 60 seconds while bytes wait for it is ended: the app gets `cancel`, the response is aborted and the slot is free again. The timeout is the `STALL_TIMEOUT_S` var.
+- A stream whose listener stalls while bytes wait for it is ended: the app gets `cancel`, the response is aborted and the slot is free again. The window is the `STALL_TIMEOUT_S` var.
 - Secret rotation. `rotate` replaces the stored secret hash in D1 and then in the Durable Object, and the relay answers `rotated`. After that only the new secret connects. A malformed secret, or a write that fails, gets `err` `rotate_failed`, the old secret stays valid and the socket stays open.
 - Keepalive is the WebSocket control-frame ping from the app, answered by the platform without waking a hibernated object.
 - `scripts/smoke_worker.py` also covers window enforcement, a slow listener with its peak unacknowledged bytes, stalled listeners, rotation with a forced failure, malformed frames followed by close 4003, and a socket that drops or is replaced before `res`.

@@ -188,7 +188,9 @@ Set in `[vars]` in `wrangler.toml`. The names match `backend/app/config.py`, who
 | `WINDOW_BYTES` | 4194304 | 4194304 | No | Unacknowledged bytes allowed per stream. |
 | `ACK_EVERY_BYTES` | 1048576 | 1048576 | No | Drained bytes between `ack` frames. Must not exceed `WINDOW_BYTES`. |
 | `RESPONSE_HEAD_TIMEOUT_S` | 30 | 30 | No | Seconds to wait for the app's `res` before answering 504. |
-| `STALL_TIMEOUT_S` | 60 | 60 | No | Seconds a listener may drain nothing while bytes wait before the stream is cancelled. |
+| `STALL_TIMEOUT_S` | 60 | 60 | No | Length in seconds of the window in which a listener must drain at least `MIN_DRAIN_BYTES` while bytes wait, or the stream is cancelled. |
+| `MIN_DRAIN_BYTES` | 65536 | 65536 | No | Bytes a listener must drain per `STALL_TIMEOUT_S` window while bytes wait for it, or the remainder if less is left. Relay-internal, not reported to apps. |
+| `STREAM_MAX_SECONDS` | 21600 | 21600 | No | Longest a stream may live, in seconds (6 hours). An older stream is cancelled like a stalled one. Relay-internal, not reported to apps. |
 | `TEXT_FRAME_BYTES` | 65536 | 65536 | No | Largest text frame an app may send. A larger one is a `bad_frame` and closes the socket with 4003. |
 | `WASTED_FRAMES_PER_HOUR` | 200 | 200 | No | Frames per hour on a socket that do no work: unknown types, unknown stream ids, frames answered with `err`. Past this the socket is closed with 4003. |
 | `ROTATIONS_PER_SOCKET` | 5 | 5 | No | Successful `rotate` frames per socket. Further ones are answered `rotate_failed` and the socket stays open. |
@@ -398,7 +400,7 @@ How to read them:
 - There is no live socket count. A Durable Object cannot be enumerated, and a write at every connect would spend the D1 write cap.
 - `instancesSeenToday` counts non-expired instances whose last-connected day is today. A connect, or the daily check while connected, sets it, so a long-lived socket can show up to a check interval late.
 - `instancesWithTrafficToday` counts instances with a `usage` row today.
-- `errorsToday` counts only requests that reached a Durable Object, by class: `offline`, `limited`, `timeout`, `origin_error`, `stalled`, `socket_closed`, `window_exceeded` and others from the frame specification. A 404, 410 or a ban answered by the Worker is not counted.
+- `errorsToday` counts only requests that reached a Durable Object, by class: `offline`, `limited`, `timeout`, `origin_error`, `stalled`, `lifetime`, `socket_closed`, `window_exceeded` and others from the frame specification. A 404, 410 or a ban answered by the Worker is not counted.
 - `listenerRequestsToday` is the flushed request count plus the `offline` and `limited` errors. `errorPercentToday` is each class as a percent of it.
 - Everything comes from rows the objects flush to D1, so it lags by up to `FLUSH_INTERVAL_S`. `lagSeconds` reports it.
 - Metrics are estimates, and `estimated` is true. The formulas:

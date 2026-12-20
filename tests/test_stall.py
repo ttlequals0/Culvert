@@ -79,20 +79,91 @@ def test_frames_in_flight_for_a_stalled_id_are_dropped_without_err() -> None:
     assert core.on_text(json.dumps({"type": "end", "id": sid})) == []
 
 
-def test_slow_progress_is_not_a_stall() -> None:
-    core, clock = setup()
+def test_the_defaults_are_a_minimum_drain_and_a_lifetime_cap() -> None:
+    assert DEFAULT_LIMITS.min_drain_bytes == 65536
+    assert DEFAULT_LIMITS.stream_max_seconds == 21600
+
+
+def test_a_trickle_below_the_minimum_over_one_window_is_ended() -> None:
+    core, clock = setup(min_drain_bytes=1000)
     sid = body_stream(core)
-    for _ in range(10):
+    core.on_binary(sid, 4 + 5000)
+    for _ in range(5):
+        clock.now += LIMIT / 5
+        core.on_drained(core.epoch, sid, 100)
+    assert core.stall_delay(core.epoch, sid) == 0.0
+    actions = core.on_stalled(core.epoch, sid)
+    assert texts(actions) == [{"type": "cancel", "id": sid}]
+    assert Abort(sid, 200, 5000, "stalled") in actions
+
+
+def test_a_drain_at_or_above_the_minimum_rolls_the_window_forward() -> None:
+    core, clock = setup(min_drain_bytes=1000)
+    sid = body_stream(core)
+    core.on_binary(sid, 4 + 5000)
+    core.on_drained(core.epoch, sid, 1000)
+    clock.now += LIMIT
+    assert core.stall_delay(core.epoch, sid) == LIMIT
+    assert core.on_stalled(core.epoch, sid) == []
+    clock.now += LIMIT  # the next window drained nothing
+    assert core.stall_delay(core.epoch, sid) == 0.0
+
+
+def test_a_stream_with_nothing_waiting_is_not_ended_by_the_minimum() -> None:
+    core, clock = setup(min_drain_bytes=1000)
+    sid = body_stream(core)
+    core.on_binary(sid, 4 + 50)
+    core.on_drained(core.epoch, sid, 50)
+    clock.now += 5 * LIMIT
+    assert core.stall_delay(core.epoch, sid) == LIMIT
+    assert core.on_stalled(core.epoch, sid) == []
+
+
+def test_a_final_remainder_below_the_minimum_is_not_ended_once_drained() -> None:
+    core, clock = setup(min_drain_bytes=1000)
+    sid = body_stream(core)
+    core.on_binary(sid, 4 + 300)
+    clock.now += LIMIT - 1
+    core.on_drained(core.epoch, sid, 300)
+    clock.now += 5 * LIMIT
+    assert core.on_stalled(core.epoch, sid) == []
+
+
+def test_the_remainder_still_waiting_after_a_window_is_ended() -> None:
+    core, clock = setup(min_drain_bytes=1000)
+    sid = body_stream(core)
+    core.on_binary(sid, 4 + 300)
+    clock.now += LIMIT
+    assert core.stall_delay(core.epoch, sid) == 0.0
+
+
+def test_a_stream_past_the_lifetime_cap_is_ended_while_draining_fast() -> None:
+    core, clock = setup(min_drain_bytes=10, stream_max_seconds=300)
+    sid = body_stream(core)
+    for _ in range(5):
         core.on_binary(sid, 4 + 100)
         clock.now += LIMIT - 1
         core.on_drained(core.epoch, sid, 100)
-        assert core.stall_delay(core.epoch, sid) == LIMIT
+        assert core.on_stalled(core.epoch, sid) == []
+        clock.now += 1
+    assert core.stall_delay(core.epoch, sid) == 0.0
+    actions = core.on_stalled(core.epoch, sid)
+    assert texts(actions) == [{"type": "cancel", "id": sid}]
+    assert Abort(sid, 200, 500, "lifetime") in actions
+    assert core.stall_delay(core.epoch, sid) is None
+
+
+def test_stall_delay_is_the_earlier_of_the_two_deadlines() -> None:
+    core, clock = setup(stream_max_seconds=100)
+    sid = body_stream(core)
     core.on_binary(sid, 4 + 100)
-    clock.now += LIMIT - 1
-    core.on_drained(core.epoch, sid, 50)  # half of the last chunk still waits
-    clock.now += LIMIT - 1
-    assert core.stall_delay(core.epoch, sid) == 1
-    assert core.on_stalled(core.epoch, sid) == []
+    assert core.stall_delay(core.epoch, sid) == LIMIT
+    clock.now += 50
+    assert core.stall_delay(core.epoch, sid) == 10  # the lifetime ends first
+    core.on_drained(core.epoch, sid, 100)
+    assert core.stall_delay(core.epoch, sid) == 50  # nothing waits: lifetime still counts
+    core.on_binary(sid, 4 + 100)
+    assert core.stall_delay(core.epoch, sid) == 50
 
 
 def test_the_clock_starts_when_bytes_first_wait_not_when_the_stream_opened() -> None:

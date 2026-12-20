@@ -374,7 +374,7 @@ class Relay(DurableObject):  # type: ignore[misc]
             log_event("listener", 500, 0, type(exc).__name__)
 
     async def watch(self, item: Pending) -> None:
-        """End the stream when its listener drains nothing for the stall timeout."""
+        """End the stream when its listener stalls or the stream outlives its lifetime cap."""
         while (delay := self.core.stall_delay(item.epoch, item.id)) is not None:
             if delay > 0:
                 await asyncio.sleep(delay)

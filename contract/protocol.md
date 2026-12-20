@@ -144,7 +144,7 @@ Relay to app. Bytes that have drained to the listener.
 
 ### `cancel`
 
-Relay to app. The listener went away, or stopped reading: a listener that drains no byte for the stall timeout (see Limits) while bytes wait for it is cut off the same way. The app stops sending for that id and sends nothing further for it, not even `end`. `cancel` ends one stream and never touches MinusPod's processing queue.
+Relay to app. The listener went away, or stopped reading: a listener that drains too little for the stall timeout (see Limits) while bytes wait for it, or a stream older than the lifetime cap, is cut off the same way. The app stops sending for that id and sends nothing further for it, not even `end`. `cancel` ends one stream and never touches MinusPod's processing queue.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
@@ -247,12 +247,14 @@ The relay reports its limits in `ready`. The defaults:
 | Time to `res` | 30 seconds |
 | Ack interval | 1048576 bytes (1 MiB) drained |
 | Stall timeout | 60 seconds |
+| Minimum drain per stall window | 65536 bytes |
+| Stream lifetime cap | 21600 seconds (6 hours) |
 
 The window, chunk and stream limits are served at `GET /v1/contract`. The daily numbers are placeholders until the load test and are not part of the contract: an operator can change them, and a relay can give one instance different values. `ready` reports the stream limit that applies to that instance.
 
 The daily limits count from the Durable Object's own counters and reset at UTC midnight. They are best effort: a stream that the platform cuts off before it ends is not counted, and an instance may pass a limit by up to one frame before the relay reacts. A listener over a limit gets 429 with `Retry-After` until the reset. The idle period runs from the last moment the instance was connected: a connect, or the socket closing, restarts it, and a socket that stays open is never idle. An expired address answers 410 to listeners and to a connect, and cannot be registered again. The relay refuses to start with a `chunkBytes` or an ack interval larger than `windowBytes`.
 
-The stall timeout is a relay setting and is not reported in `ready`. A stream is stalled when bytes wait to drain to the listener and none has drained for that long. The relay then sends `cancel`, aborts the response and frees the slot. A stream that drains, however slowly, is not stalled, and neither is one whose app has nothing more to send.
+The stall timeout, the minimum drain and the lifetime cap are relay settings and are not reported in `ready`. A stream is stalled when bytes wait to drain to the listener and the listener drained fewer than the minimum drain over one stall window, or all that was left if that is less. A stream is also ended once it is older than the lifetime cap, however fast it drains. In both cases the relay sends `cancel`, aborts the response and frees the slot. A stream whose app has nothing more to send is not stalled.
 
 ## Stream lifecycle
 
