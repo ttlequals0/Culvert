@@ -55,9 +55,12 @@ def test_the_hashes_cover_the_exact_inline_text() -> None:
 
 
 def test_the_page_is_self_contained() -> None:
-    assert "http://" not in ADD_HTML
+    assert "http://" not in ADD_HTML.replace(
+        "http://www.w3.org/2000/svg", ""
+    )  # namespace id, not a request
     assert "src=" not in ADD_HTML
     assert "href=" not in ADD_HTML
+    assert "<img" not in ADD_HTML and "data:" not in ADD_HTML and "url(" not in STYLE
     assert "innerHTML" not in ADD_HTML
     assert "fetch(" not in ADD_HTML and "XMLHttpRequest" not in ADD_HTML
     assert not re.search(r"localStorage|sessionStorage|document\.cookie", ADD_HTML)
@@ -83,3 +86,12 @@ def test_the_worker_answers_add_before_any_database_or_object_work() -> None:
     assert case is not None
     assert not re.search(r"DB|RELAY|self\.env|await", case.group(1))
     assert entry.index("case RouteKind.ADD") < entry.index("case RouteKind.CONNECT")
+
+
+def test_every_icon_reference_is_a_same_document_symbol() -> None:
+    symbols = set(re.findall(r'<symbol id="([^"]+)"', ADD_HTML))
+    used = set(re.findall(r"'(i-[a-z]+)'", SCRIPT)) | set(re.findall(r"icon: '([a-z]+)'", SCRIPT))
+    used = {u if u.startswith("i-") else "i-" + u for u in used}
+    assert used and used <= symbols
+    assert "'href', '#' + id" in SCRIPT
+    assert not re.findall(r"(?:xlink:)?href=[\"']", ADD_HTML)
