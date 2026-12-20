@@ -36,6 +36,8 @@ OPERATIONS_SECONDS = 240.0
 LOG_TAIL_LINES = 60
 HEAD_TIMEOUT_S = 3
 STALL_TIMEOUT_S = 3
+HEARTBEAT_INTERVAL_S = 2
+HEARTBEAT_STALE_AFTER_S = 6
 TOKEN = "a1b2c3d4" * 8
 SECRET = "0f1e2d3c" * 8
 OTHER_SECRET = "9a8b7c6d" * 8
@@ -204,16 +206,22 @@ class StandIn:
     control: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
     acks: asyncio.Condition = field(default_factory=asyncio.Condition)
     release: asyncio.Event = field(default_factory=asyncio.Event)
+    heartbeat: dict[str, Any] | None = None
+    pongs: int = 0
 
     async def ready(self) -> dict[str, Any]:
         frame: dict[str, Any] = json.loads(await asyncio.wait_for(self.ws.recv(), 30))
         self.window, self.chunk = frame["windowBytes"], frame["chunkBytes"]
+        self.heartbeat = frame.get("heartbeat")
         return frame
 
     async def serve(self) -> None:
         tasks: list[asyncio.Task[None]] = []
         try:
             async for message in self.ws:
+                if message == "pong":
+                    self.pongs += 1
+                    continue
                 frame = json.loads(message)
                 if frame["type"] == "req":
                     self.requests.append(frame)

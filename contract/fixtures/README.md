@@ -5,7 +5,7 @@ One JSON transcript per scenario, written by hand from [protocol.md](../protocol
 ## index.json
 
 ```json
-{"contract": "0.2.0", "fixtures": [{"name": "get_feed", "file": "get_feed.json", "description": "..."}]}
+{"contract": "0.3.0", "fixtures": [{"name": "get_feed", "file": "get_feed.json", "description": "..."}]}
 ```
 
 ## Transcript
@@ -13,7 +13,7 @@ One JSON transcript per scenario, written by hand from [protocol.md](../protocol
 ```json
 {
   "name": "get_feed",
-  "contract": "0.2.0",
+  "contract": "0.3.0",
   "description": "One line.",
   "steps": [ ... ]
 }
@@ -31,6 +31,9 @@ One JSON transcript per scenario, written by hand from [protocol.md](../protocol
 | `http_response` | relay | `status`, `headers`, `body_b64`, `stream`? | The answer the listener gets. |
 | `close` | app or relay | `code`, `conn`? | A WebSocket close. |
 | `listener_disconnect` | listener | `stream` | The listener goes away before the response ends. |
+| `ping` | app | `conn`? | The text frame `ping`, which is not JSON. |
+| `pong` | relay | `conn`? | The text frame `pong`, which the runtime sends without waking the object. |
+| `wait` | any | `seconds` | Time passes with no frame. |
 
 - `conn` names the socket, a string. It defaults to one socket when absent. Use it when a transcript has more than one connection.
 - `stream` is the relay-assigned id of the stream that carries a listener request. It is set on `http_request`, `http_response` and `listener_disconnect` whenever a `req` frame exists for the request, and absent for requests the Worker answers alone.

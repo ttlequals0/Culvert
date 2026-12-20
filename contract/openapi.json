@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Culvert relay",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "description": "HTTP routes of the Culvert relay. The frames carried over the socket are specified in protocol.md."
   },
   "servers": [
@@ -1979,7 +1979,7 @@
             "type": "string",
             "description": "The contract semantic version.",
             "examples": [
-              "0.2.0"
+              "0.3.0"
             ]
           },
           "protocol": {

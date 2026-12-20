@@ -171,6 +171,13 @@ async def replay(name: str) -> None:
             payload = base64.b64decode(step["payload_b64"])
             core = harness.cores[token_hash]
             harness.apply(token_hash, core.on_binary(step["id"], 4 + len(payload)), None, payload)
+        elif kind == "ping":
+            harness.ping(token_hash, conn)
+        elif kind == "pong":
+            _, got_conn = expect_event(harness, "pong")
+            assert got_conn == conn, where
+        elif kind == "wait":
+            harness.now += step["seconds"]
         elif kind == "listener_disconnect":
             core = harness.cores[token_hash]
             harness.apply(token_hash, core.on_listener_gone(core.epoch, step["stream"]), None)

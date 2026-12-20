@@ -34,7 +34,7 @@ Terms the relay docs use, each linked to the docs that cover it.
 
 **<a id="chunk"></a>Chunk** - The payload of one binary frame, at most `CHUNK_BYTES` (256 KiB by default). [Environment variables](environment-variables.md#vars)
 
-**<a id="close-codes"></a>Close codes** - WebSocket close codes the relay sends: 1011 (failed while accepting), 4001 (replaced), 4002 (banned or over a limit), 4003 (protocol error), 4004 (address expired). It never sends 1001. [Protocol](../contract/protocol.md#close-codes)
+**<a id="close-codes"></a>Close codes** - WebSocket close codes the relay sends: 1011 (failed while accepting), 4001 (replaced), 4002 (banned or over a limit), 4003 (protocol error), 4004 (address expired), 4005 (unresponsive). It never sends 1001. [Protocol](../contract/protocol.md#close-codes)
 
 **<a id="contract-version"></a>Contract version** - The semantic version of the wire protocol and HTTP routes MinusPod calls, reported at `/v1/contract` and in `ready`. It is separate from the server version. [Releasing](releasing.md#versions)
 

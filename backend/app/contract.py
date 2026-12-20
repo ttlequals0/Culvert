@@ -4,7 +4,7 @@ import re
 from enum import IntEnum, StrEnum
 from typing import Any
 
-CONTRACT_VERSION = "0.2.0"
+CONTRACT_VERSION = "0.3.0"
 # The operator routes have their own number. No MinusPod release calls them.
 ADMIN_CONTRACT_VERSION = "0.1.0"
 
@@ -41,6 +41,7 @@ class CloseCode(IntEnum):
     LIMITED = 4002
     PROTOCOL_ERROR = 4003
     EXPIRED = 4004
+    UNRESPONSIVE = 4005
 
 
 class XCulvert(StrEnum):
@@ -91,6 +92,10 @@ METHODS = ("GET", "HEAD")
 
 MAX_STREAM_ID = 4294967295
 
+# Keepalive text frames: not JSON, answered by the runtime without waking the object.
+PING_TEXT = "ping"
+PONG_TEXT = "pong"
+
 # Required fields per frame type, with the JSON type each must have.
 FRAME_FIELDS: dict[FrameType, dict[str, type]] = {
     FrameType.READY: {
@@ -134,6 +139,9 @@ STEP_FIELDS: dict[str, dict[str, type]] = {
     "http_response": {"status": int, "headers": dict, "body_b64": str},
     "close": {"code": int},
     "listener_disconnect": {},
+    "ping": {},
+    "pong": {},
+    "wait": {"seconds": int},
 }
 
 # Allowed actors per step kind, and the keys a step may carry beyond the required ones.
@@ -146,6 +154,9 @@ STEP_ACTORS: dict[str, tuple[str, ...]] = {
     "http_response": ("relay",),
     "close": ("app", "relay"),
     "listener_disconnect": ("listener",),
+    "ping": ("app",),
+    "pong": ("relay",),
+    "wait": ("app", "relay", "listener"),
 }
 STEP_OPTIONAL: dict[str, tuple[str, ...]] = {
     "connect": ("conn",),
@@ -156,6 +167,9 @@ STEP_OPTIONAL: dict[str, tuple[str, ...]] = {
     "http_response": ("stream",),
     "close": ("conn",),
     "listener_disconnect": ("stream",),
+    "ping": ("conn",),
+    "pong": ("conn",),
+    "wait": (),
 }
 
 TRANSCRIPT_KEYS: dict[str, type] = {
@@ -200,6 +214,11 @@ def validate_frame(frame: dict[str, Any], where: str = "frame", lenient: bool = 
             errors.append(f"{where}: path must start with '/'")
         if frame["query"].startswith("?"):
             errors.append(f"{where}: query must not start with '?'")
+    if ftype is FrameType.READY and "heartbeat" in frame:
+        beat = frame["heartbeat"]
+        seconds = beat.get("intervalSeconds") if isinstance(beat, dict) else None
+        if not (isinstance(seconds, int) and not isinstance(seconds, bool) and seconds >= 1):
+            errors.append(f"{where}: heartbeat must be an object with a positive intervalSeconds")
     if ftype is FrameType.ROTATE and not lenient and not HEX64.fullmatch(frame["secret"]):
         errors.append(f"{where}: secret must be 64 lowercase hex")
     if ftype is FrameType.ACK and frame["bytes"] < 0:
@@ -236,6 +255,9 @@ def validate_transcript(doc: dict[str, Any]) -> list[str]:
             errors.append(f"{where}: 'conn' must be str")
         if "stream" in step and not _is(step["stream"], int):
             errors.append(f"{where}: 'stream' must be int")
+        seconds = step.get("seconds")
+        if kind == "wait" and isinstance(seconds, int) and seconds < 1:
+            errors.append(f"{where}: 'seconds' must be positive")
         if kind == "listener_disconnect" and "stream" not in step:
             errors.append(f"{where}: missing 'stream'")
         if kind == "text" and isinstance(step.get("frame"), dict):

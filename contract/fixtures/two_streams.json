@@ -1,6 +1,6 @@
 {
   "name": "two_streams",
-  "contract": "0.2.0",
+  "contract": "0.3.0",
   "description": "Two listeners at once: ids 1 and 2 interleave on one socket.",
   "steps": [
     {
@@ -25,11 +25,14 @@
       "frame": {
         "type": "ready",
         "protocol": 1,
-        "contract": "0.2.0",
+        "contract": "0.3.0",
         "maxStreams": 8,
         "windowBytes": 4194304,
         "chunkBytes": 262144,
-        "idleExpiryDays": 90
+        "idleExpiryDays": 90,
+        "heartbeat": {
+          "intervalSeconds": 20
+        }
       }
     },
     {

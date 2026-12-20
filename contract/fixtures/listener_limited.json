@@ -1,6 +1,6 @@
 {
   "name": "listener_limited",
-  "contract": "0.2.0",
+  "contract": "0.3.0",
   "description": "A banned or over-limit instance: 429 limited with Retry-After.",
   "steps": [
     {

@@ -25,6 +25,8 @@ from smoke_kit import (
     ENCODED_FEED,
     FORWARDED,
     HEAD_TIMEOUT_S,
+    HEARTBEAT_INTERVAL_S,
+    HEARTBEAT_STALE_AFTER_S,
     KEY,
     LISTENER_RCVBUF,
     MAX_STREAMS,
@@ -99,6 +101,7 @@ async def check_registration(port: int, contract: str, audio: bytes) -> StandIn:
     expect("ready", ready, {
         "type": "ready", "protocol": 1, "contract": contract, "maxStreams": 8,
         "windowBytes": 4 * MIB, "chunkBytes": 256 * 1024, "idleExpiryDays": 90,
+        "heartbeat": {"intervalSeconds": HEARTBEAT_INTERVAL_S},
     })  # fmt: skip
     status, headers = await refused(port, {
         "X-Culvert-Protocol": "1", "X-Culvert-Token": TOKEN, "X-Culvert-Secret": OTHER_SECRET,
@@ -287,6 +290,48 @@ async def check_offline_and_tombstone(
     await asyncio.to_thread(tombstone)
     status, headers, _ = await request(port, "GET", listener("/feed"))
     expect("tombstone", (status, headers.get("x-culvert")), (410, "expired"))
+
+
+async def check_heartbeat(
+    port: int, stand_in: StandIn, audio: bytes
+) -> tuple[StandIn, asyncio.Task[None]]:
+    """A client that never pinged is not judged, a pinging one is, and a silent one is dropped at once."""
+    expect("heartbeat in ready", stand_in.heartbeat, {"intervalSeconds": HEARTBEAT_INTERVAL_S})
+    await asyncio.sleep(HEARTBEAT_STALE_AFTER_S + 1)
+    status, _, body = await request(port, "GET", listener("/feed"))
+    expect("never pinged, older than the stale limit", (status, body), (200, b"<rss></rss>"))
+    await stand_in.ws.send("ping")
+
+    async def ponged() -> bool:
+        return stand_in.pongs == 1
+
+    await eventually("pong for a ping", ponged)
+    seen = len(stand_in.requests)
+    await asyncio.sleep(HEARTBEAT_STALE_AFTER_S + 1)
+    started = time.monotonic()
+    status, headers, _ = await request(port, "GET", listener("/feed"))
+    waited = time.monotonic() - started
+    expect("silent socket", (status, headers.get("x-culvert")), (503, "offline"))
+    expect("silent socket retry-after", headers.get("retry-after"), "300")
+    expect_secured("silent socket", headers)
+    if waited >= HEAD_TIMEOUT_S:
+        raise Failed(f"silent socket answered after {waited:.1f} s, not at once")
+    expect("no req frame for the silent socket", len(stand_in.requests), seen)
+
+    async def closed() -> bool:
+        return stand_in.ws.protocol.close_rcvd is not None
+
+    await eventually("close frame on the silent socket", closed, 10.0)
+    close = stand_in.ws.protocol.close_rcvd
+    expect("silent socket close code", close.code if close else None, 4005)
+    status, headers, _ = await request(port, "GET", listener("/feed"))
+    expect("second request", (status, headers.get("x-culvert")), (503, "offline"))
+    fresh = StandIn(await connect_instance(port), audio)
+    await fresh.ready()
+    serving = asyncio.create_task(fresh.serve())
+    status, _, body = await request(port, "GET", listener("/feed"))
+    expect("reconnected socket", (status, body), (200, b"<rss></rss>"))
+    return fresh, serving
 
 
 @dataclass
@@ -520,6 +565,7 @@ async def run_checks(port: int, state: Path, size_mib: int) -> dict[str, float]:
         stand_in, serving = await step("rotation", check_rotation(port, stand_in, audio, sql))
         await step("malformed frames", check_malformed_frames(port, stand_in.chunk))
         stand_in, serving = await step("takeover", takeover(port, audio, SECRET, stand_in))
+        stand_in, serving = await step("heartbeat", check_heartbeat(port, stand_in, audio))
         offline = check_offline_and_tombstone(port, stand_in, lambda: sql(TOMBSTONE_SQL))
         await step("offline and tombstone", offline)
     finally:
@@ -532,6 +578,8 @@ def smoke(size_mib: int) -> int:
     main_vars = [
         f"RESPONSE_HEAD_TIMEOUT_S:{HEAD_TIMEOUT_S}",
         f"STALL_TIMEOUT_S:{STALL_TIMEOUT_S}",
+        f"HEARTBEAT_INTERVAL_S:{HEARTBEAT_INTERVAL_S}",
+        f"HEARTBEAT_STALE_AFTER_S:{HEARTBEAT_STALE_AFTER_S}",
         "ENVIRONMENT:smoke",
         f"IP_HASH_SECRET:{IP_SECRET}",
         "ADMIN_TOKEN:",

@@ -11,7 +11,7 @@
 ## Scope
 
 - The relay operator and Cloudflare can see relayed traffic in transit ([security.md](security.md#what-can-see-traffic)).
-- The instance must be online. An offline instance answers 503, because the relay keeps no feed copy.
+- The instance must be online. An offline instance answers 503, because the relay keeps no feed copy. An app that does not send the heartbeat `ping` is not noticed when its machine sleeps: its listeners wait `RESPONSE_HEAD_TIMEOUT_S` and get 504.
 - Resetting the address, or changing the relay hostname, breaks every remote subscription.
 - A subscription moved between local and remote must be re-added in the podcast app.
 - Limits are best effort. An object evicted mid-stream loses that stream's counts, and a frame in flight can pass the byte limit by one chunk.

@@ -1,6 +1,6 @@
 {
   "name": "err_internal",
-  "contract": "0.2.0",
+  "contract": "0.3.0",
   "description": "The relay fails on one stream: err internal with an id aborts that response only.",
   "steps": [
     {
@@ -25,11 +25,14 @@
       "frame": {
         "type": "ready",
         "protocol": 1,
-        "contract": "0.2.0",
+        "contract": "0.3.0",
         "maxStreams": 8,
         "windowBytes": 4194304,
         "chunkBytes": 262144,
-        "idleExpiryDays": 90
+        "idleExpiryDays": 90,
+        "heartbeat": {
+          "intervalSeconds": 20
+        }
       }
     },
     {

@@ -1,6 +1,6 @@
 {
   "name": "listener_offline",
-  "contract": "0.2.0",
+  "contract": "0.3.0",
   "description": "A registered instance with no socket: 503 offline with Retry-After 300.",
   "steps": [
     {

@@ -1,6 +1,6 @@
 {
   "name": "listener_unknown_token",
-  "contract": "0.2.0",
+  "contract": "0.3.0",
   "description": "A token with no registered hash: 404 from the Worker, no socket involved.",
   "steps": [
     {

@@ -1,5 +1,5 @@
 {
-  "contract": "0.2.0",
+  "contract": "0.3.0",
   "fixtures": [
     {
       "name": "connect_first",
@@ -170,6 +170,21 @@
       "name": "listener_method",
       "file": "listener_method.json",
       "description": "A method other than GET or HEAD: 405 from the Worker, no socket involved."
+    },
+    {
+      "name": "heartbeat_ping",
+      "file": "heartbeat_ping.json",
+      "description": "The ready frame advertises a heartbeat. The app sends the text frame ping every intervalSeconds and the relay answers pong."
+    },
+    {
+      "name": "close_unresponsive",
+      "file": "close_unresponsive.json",
+      "description": "A socket that pinged and then went silent for over 60 seconds: the next listener request closes it with 4005 and gets 503 offline at once."
+    },
+    {
+      "name": "heartbeat_never_pings",
+      "file": "heartbeat_never_pings.json",
+      "description": "An app that ignores the heartbeat field never pings. The relay does not judge its socket, so a request after a long silence is relayed and answered."
     }
   ]
 }

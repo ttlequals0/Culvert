@@ -21,6 +21,8 @@ Every Worker var and secret. Defaults come from `backend/app/config.py` and appl
 | `TEXT_FRAME_BYTES` | 65536 | 65536 | bytes | Largest text frame an app may send. A larger one is a `bad_frame` and closes the socket with 4003. |
 | `WASTED_FRAMES_PER_HOUR` | 200 | 200 | frames per hour | [Wasted frames](glossary.md#wasted-frame) per socket before it is closed with 4003. |
 | `ROTATIONS_PER_SOCKET` | 5 | 5 | rotations | Successful `rotate` frames per socket. Further ones are answered `rotate_failed` and the socket stays open. |
+| `HEARTBEAT_INTERVAL_S` | 20 | 20 | seconds | How often an app is told to send the text `ping`. Reported in `ready`. |
+| `HEARTBEAT_STALE_AFTER_S` | 60 | 60 | seconds | A socket whose last answered `ping` is older than this is closed with 4005 when a listener request finds it. Must exceed `HEARTBEAT_INTERVAL_S`. |
 | `IDLE_EXPIRY_DAYS` | 90 | 90 | days | Days without a connection before a registration expires. Reported to instances. |
 | `USAGE_RETENTION_DAYS` | 30 | 30 | days | Days of `usage` rows and relay counters kept. |
 | `TOMBSTONE_RETENTION_DAYS` | unset | unset | days | When set, a [tombstone](glossary.md#tombstone) is deleted this many days after expiry and the address can be claimed again. Unset keeps tombstones. |
