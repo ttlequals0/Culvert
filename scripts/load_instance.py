@@ -6,6 +6,7 @@ Registrations have no unregister path: they stay until idle expiry (IDLE_EXPIRY_
 
 import argparse
 import asyncio
+import contextlib
 import http.client
 import json
 import math
@@ -42,7 +43,6 @@ SELF_TEST_SECONDS = 150.0
 
 @dataclass
 class Sample:
-    path: str
     status: int
     marker: str
     seconds: float
@@ -140,11 +140,6 @@ def is_local(base_url: str) -> bool:
     return urlsplit(base_url).hostname in LOCAL_HOSTS
 
 
-def clean(text: str, literals: Iterable[str] = ()) -> str:
-    """Mask identities and ids in text that is printed."""
-    return scrub(text, literals=literals)
-
-
 def positive(kind: type[int] | type[float]) -> Any:
     def parse(text: str) -> Any:
         value = kind(text)
@@ -183,9 +178,14 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     if args.size_mib < 0 or args.idle_seconds < 0:
         parser.error("--size-mib and --idle-seconds cannot be negative")
     if args.base_url:
-        args.base_url = args.base_url.rstrip("/")
-        if urlsplit(args.base_url).scheme not in ("http", "https"):
-            parser.error("the base URL must start with http:// or https://")
+        try:
+            parts = urlsplit(args.base_url.rstrip("/"))
+            parts.port
+        except ValueError:
+            parser.error("the base URL is not valid")
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            parser.error("the base URL must be http:// or https:// with a host")
+        args.base_url = f"{parts.scheme}://{parts.netloc}{parts.path}"
         if not is_local(args.base_url):
             if not args.i_own_this_relay:
                 parser.error("refusing a non-local relay without --i-own-this-relay")
@@ -232,8 +232,7 @@ def fetch(base_url: str, path: str, expected: int) -> Sample:
         error = type(exc).__name__
     finally:
         conn.close()
-    kind = path.partition("?")[0].rsplit("/", 1)[-1]
-    return Sample(f"/{kind}", status, marker, time.perf_counter() - started, ttfb, size, error)
+    return Sample(status, marker, time.perf_counter() - started, ttfb, size, error)
 
 
 def listener_path(token: str, rest: str) -> str:
@@ -248,6 +247,7 @@ async def run_load(args: argparse.Namespace) -> dict[str, Any]:
     secs = [secrets.token_hex(32) for _ in range(args.instances)]
     stand_ins: list[StandIn] = []
     serving: list[asyncio.Task[None]] = []
+    pool = ThreadPoolExecutor(max_workers=args.instances * args.listeners + 1)
     try:
         for i, (token, secret) in enumerate(zip(tokens, secs, strict=True)):
             try:
@@ -266,7 +266,6 @@ async def run_load(args: argparse.Namespace) -> dict[str, Any]:
         wake: list[Sample] = []
         pacer = Pacer(args.rate)
         loop = asyncio.get_running_loop()
-        pool = ThreadPoolExecutor(max_workers=args.instances * args.listeners + 1)
         plan = [("/feed", FEED_BYTES)] + ([("/audio", len(audio))] if audio else [])
 
         async def one(token: str, rest: str, expected: int) -> Sample:
@@ -292,7 +291,6 @@ async def run_load(args: argparse.Namespace) -> dict[str, Any]:
             await asyncio.sleep(args.idle_seconds)
             for token in tokens:
                 wake.append(await one(token, "/feed", FEED_BYTES))
-        pool.shutdown(wait=True)
 
         close_codes: Counter[int] = Counter(
             s.ws.protocol.close_rcvd.code for s in stand_ins if s.ws.protocol.close_rcvd
@@ -303,10 +301,12 @@ async def run_load(args: argparse.Namespace) -> dict[str, Any]:
         )
         return out
     finally:
+        pool.shutdown(wait=False, cancel_futures=True)
         for task in serving:
             task.cancel()
         for stand_in in stand_ins:
-            await stand_in.ws.close()
+            with contextlib.suppress(Exception):
+                await stand_in.ws.close()
 
 
 def report(out: dict[str, Any]) -> None:
@@ -360,7 +360,7 @@ def main(argv: list[str]) -> int:
     try:
         out = asyncio.run(run_load(args))
     except Failed as exc:
-        print(f"load run failed: {clean(str(exc))}", file=sys.stderr)
+        print(f"load run failed: {scrub(str(exc))}", file=sys.stderr)
         return 1
     report(out)
     return 0

@@ -1,7 +1,9 @@
 """Statistics, argument handling and output of scripts/load_instance.py."""
 
+import asyncio
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
@@ -18,7 +20,7 @@ def sample(
     size: int = 11,
     error: str = "",
 ) -> li.Sample:
-    return li.Sample("/feed", status, marker, seconds, ttfb, size, error)
+    return li.Sample(status, marker, seconds, ttfb, size, error)
 
 
 def test_percentile_interpolates_between_ranks() -> None:
@@ -81,6 +83,20 @@ def test_local_hosts_are_recognised() -> None:
     assert li.is_local("http://[::1]:8787")
     assert not li.is_local("https://relay.example.com")
     assert not li.is_local("http://127.0.0.1.example.com")
+    assert not li.is_local("http://localhost@evil.example")
+    assert not li.is_local("http://localhost.:8787")
+    assert not li.is_local("http://127.0.0.1.:8787")
+    assert not li.is_local("http://[::2]:8787")
+
+
+@pytest.mark.parametrize("url", ["http://", "http://127.0.0.1:port", "ftp://127.0.0.1", "127.0.0.1"])
+def test_a_malformed_base_url_is_refused(url: str) -> None:
+    with pytest.raises(SystemExit):
+        li.parse_args([url])
+
+
+def test_the_scheme_is_normalised_so_the_socket_url_is_valid() -> None:
+    assert li.parse_args(["HTTP://127.0.0.1:8787"]).base_url == "http://127.0.0.1:8787"
 
 
 def test_defaults_are_conservative() -> None:
@@ -119,15 +135,14 @@ def test_a_remote_run_is_held_to_the_registration_limit() -> None:
         li.parse_args(["https://relay.example.com", "--i-own-this-relay", "--instances", "6"])
 
 
-def test_an_error_message_never_carries_an_identity() -> None:
-    token, secret = "ab" * 32, "cd" * 32
-    text = li.clean(f"failed {token} {secret} /r/{token}/feed", [token, secret])
-    assert token not in text and secret not in text
+def test_the_pacer_bounds_the_rate_across_all_tasks() -> None:
+    async def work() -> float:
+        pacer = li.Pacer(rate=50.0)
+        started = time.monotonic()
+        await asyncio.gather(*(pacer.wait() for _ in range(10)))
+        return time.monotonic() - started
 
-
-def test_the_pacer_spaces_requests() -> None:
-    pacer = li.Pacer(rate=4.0)
-    assert pacer.interval == 0.25
+    assert asyncio.run(work()) >= 9 / 50.0 - 0.005
 
 
 class Origin(BaseHTTPRequestHandler):
@@ -153,7 +168,7 @@ def test_fetch_reads_status_marker_size_and_flags_a_short_body() -> None:
     base = f"http://127.0.0.1:{server.server_port}"
     try:
         ok = li.fetch(base, "/x/feed", 5)
-        assert (ok.status, ok.size, ok.error, ok.path) == (200, 5, "", "/feed")
+        assert (ok.status, ok.size, ok.error) == (200, 5, "")
         assert 0 < ok.ttfb <= ok.seconds
         assert li.fetch(base, "/x/feed", 9).error == "short_body"
         busy = li.fetch(base, "/x/busy", 0)
