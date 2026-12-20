@@ -36,6 +36,7 @@ has its own version, in `contract/README.md`.
 
 ### Added
 
+- `GET /add`: a static page that a phone opens from MinusPod's QR code. It reads the feed address from the URL fragment, which the relay never receives, and offers Copy link plus Overcast, Pocket Casts and AntennaPod buttons, with copy-and-paste steps for Apple Podcasts, Castro and Podcast Addict. It makes no D1 or Durable Object call. The contract version is now 0.2.0 and the server version 0.0.3.
 - `scripts/load_instance.py` registers stand-in instances on a relay and drives listener requests at them. It reports latency percentiles, time to first byte, throughput, errors by status and `X-Culvert` marker, WebSocket close codes and wake latency after an idle period. It refuses a non-local relay unless `--i-own-this-relay` is passed. The smoke job runs it as a short self-test.
 - The deploy job can be started by hand from Actions with `workflow_dispatch`. It deploys only from `main`, with the same checks, `production` environment and rollback record as a push.
 - A test pins `invocation_logs = false`, traces off and no log consumer in `wrangler.toml`.

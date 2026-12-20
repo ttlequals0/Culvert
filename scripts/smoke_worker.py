@@ -65,6 +65,15 @@ async def check_worker_answers(port: int, version: str, contract: str) -> None:
     doc = json.loads(body)
     expect("/v1/contract status", status, 200)
     expect("/v1/contract versions", (doc["contract"], doc["version"]), (contract, version))
+    for path in ("/add", "/add?x=1"):
+        status, headers, body = await request(port, "GET", path)
+        expect(f"GET {path} status", status, 200)
+        expect(f"GET {path} headers", (
+            headers.get("content-type"), headers.get("cache-control"), headers.get("referrer-policy"),
+            "default-src 'none'" in headers.get("content-security-policy", ""),
+            "script-src 'sha256-" in headers.get("content-security-policy", ""),
+        ), ("text/html; charset=utf-8", "no-store", "no-referrer", True, True))  # fmt: skip
+        expect(f"GET {path} body", b"<h1>Add this podcast</h1>" in body, True)
     for path in ("/", "/nothing", "/r/zzz/x", f"/r/{TOKEN[:-1]}/x", f"/r/{TOKEN}", f"/r/{TOKEN}/"):
         status, headers, _ = await request(port, "GET", path)
         expect(f"GET {path[:20]}", (status, "x-culvert" in headers), (404, False))

@@ -18,6 +18,7 @@ class RouteKind(StrEnum):
     CONNECT = "connect"
     CONTRACT = "contract"
     HEALTH = "health"
+    ADD = "add"
     ADMIN = "admin"
     CONTROL = "control"
     NOT_FOUND = "not_found"
@@ -54,4 +55,6 @@ def classify(method: str, path: str) -> Route:
         return Route(RouteKind.CONTRACT)
     if path == "/v1/health" and method in METHODS:
         return Route(RouteKind.HEALTH)
+    if path == "/add" and method in METHODS:
+        return Route(RouteKind.ADD)
     return NOT_FOUND

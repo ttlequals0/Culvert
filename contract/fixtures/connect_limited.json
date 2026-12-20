@@ -1,6 +1,6 @@
 {
   "name": "connect_limited",
-  "contract": "0.1.0",
+  "contract": "0.2.0",
   "description": "The instance is banned, over a limit or registration is rate limited: 429 with Retry-After.",
   "steps": [
     {

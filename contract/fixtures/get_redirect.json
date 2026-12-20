@@ -1,6 +1,6 @@
 {
   "name": "get_redirect",
-  "contract": "0.1.0",
+  "contract": "0.2.0",
   "description": "Origin 302 with Location passes through; the relay does not follow it.",
   "steps": [
     {
@@ -25,7 +25,7 @@
       "frame": {
         "type": "ready",
         "protocol": 1,
-        "contract": "0.1.0",
+        "contract": "0.2.0",
         "maxStreams": 8,
         "windowBytes": 4194304,
         "chunkBytes": 262144,

@@ -17,6 +17,7 @@ How a request reaches a MinusPod [instance](glossary.md#instance), and how the r
 - [Bans](#bans)
 - [Expiry](#expiry)
 - [The alarm](#the-alarm)
+- [Add page](#add-page)
 - [Stored data](#stored-data)
 
 ## Request path
@@ -162,6 +163,10 @@ A Durable Object has one [alarm](glossary.md#alarm) slot, shared by four jobs. I
 Jobs run in the order flush, check, expire, purge, so an expiring instance writes its usage first. A job that throws is retried after `ALARM_RETRY_S` and the others still run. The handler never lets an exception out, because the platform retries an uncaught one only six times. A connect, a socket closing, a finished stream and an operator's refresh all update the due times.
 
 Estimated cost, not measured on a deployed relay: every alarm counts as a Durable Object request and wakes a hibernated object, so a registered instance costs one check a day until it expires, connected or not. A check reads two D1 rows and writes one only when the last-connected day or network changed. Each schedule change, counter save and `setAlarm` is a row in the object's storage. The separate hourly Worker cron runs two `DELETE` statements, plus a few aggregate reads when a webhook URL is set.
+
+## Add page
+
+`GET /add` serves one static HTML page that MinusPod's QR code opens on a phone. The QR code holds `https://relay.example.com/add#<feed address>`, and the part after `#` never leaves the phone. The page's script reads the address in the browser, checks that it is a feed on this same relay, and offers a Copy link button and a list of podcast apps. The relay reads nothing from an instance for this page, and it calls no D1 or Durable Object, so it works when D1 is down.
 
 ## Stored data
 

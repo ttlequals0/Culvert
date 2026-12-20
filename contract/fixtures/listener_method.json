@@ -1,6 +1,6 @@
 {
   "name": "listener_method",
-  "contract": "0.1.0",
+  "contract": "0.2.0",
   "description": "A method other than GET or HEAD: 405 from the Worker, no socket involved.",
   "steps": [
     {
