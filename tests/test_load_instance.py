@@ -89,7 +89,9 @@ def test_local_hosts_are_recognised() -> None:
     assert not li.is_local("http://[::2]:8787")
 
 
-@pytest.mark.parametrize("url", ["http://", "http://127.0.0.1:port", "ftp://127.0.0.1", "127.0.0.1"])
+@pytest.mark.parametrize(
+    "url", ["http://", "http://127.0.0.1:port", "ftp://127.0.0.1", "127.0.0.1"]
+)
 def test_a_malformed_base_url_is_refused(url: str) -> None:
     with pytest.raises(SystemExit):
         li.parse_args([url])
