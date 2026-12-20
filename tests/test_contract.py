@@ -336,7 +336,8 @@ def test_openapi() -> None:
     paths = doc["paths"]
     assert set(paths) == {"/v1/connect", "/r/{token}/{path}", "/v1/contract", "/v1/health"}
     assert set(paths["/r/{token}/{path}"]) == {"get", "head"}
-    assert {str(s) for s in UPGRADE_STATUSES} == set(paths["/v1/connect"]["get"]["responses"])
+    connect_statuses = set(paths["/v1/connect"]["get"]["responses"])
+    assert {str(s) for s in UPGRADE_STATUSES} | {"308", "404", "500"} == connect_statuses
     for method in ("get", "head"):
         responses = paths["/r/{token}/{path}"][method]["responses"]
         assert {"200", "206", "302", "304", "404", "405", "410", "429", "502", "503", "504"} <= set(
