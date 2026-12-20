@@ -129,6 +129,7 @@ class Connection:
     """The outcome of a connect: a refusal, or the new epoch with the frame and actions to run."""
 
     refused: failures.Answer | None = None
+    error: str = ""  # the exception class behind a refusal that has no `X-Culvert` value
     epoch: int = 0
     previous_epoch: int = 0  # the socket this one replaced: its streams end in `actions`
     ready: str = ""
@@ -218,8 +219,10 @@ class RelayCore:
     def gate(self, now: float) -> failures.Answer | None:
         """The 429 owed to a banned or over-limit instance, or None."""
         eff = self.effective()
+        if self.settings.quotas.kill_switch:
+            return limits.kill_switch_answer(self.settings)
         over = self._counters.over(eff.daily_requests, eff.daily_bytes, now)
-        if self.settings.quotas.kill_switch or self._registry.banned or over:
+        if self._registry.banned or over:
             return limits.limited_answer(now)
         return None
 
@@ -259,9 +262,12 @@ class RelayCore:
         now = self._wall()
         self._wiped = False
         async with self._lock:
-            refusal = await self._registry.authenticate(
-                token_hash, secret_hash, today, client_ip, now
-            )
+            try:
+                refusal = await self._registry.authenticate(
+                    token_hash, secret_hash, today, client_ip, now
+                )
+            except Exception as exc:
+                return Connection(refused=failures.DATABASE_UNAVAILABLE, error=type(exc).__name__)
             refusal = refusal or self.gate(now)
             if refusal is not None:
                 return Connection(refused=refusal)

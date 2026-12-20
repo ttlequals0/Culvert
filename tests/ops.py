@@ -12,7 +12,7 @@ from rig import SECRET, TOKEN, connect_headers
 
 from app.api.listener import resolve
 from app.config import DEFAULT_QUOTAS, Secrets, Settings
-from app.core.database import SqliteDatabase
+from app.core.database import Params, Row, SqliteDatabase
 from app.core.identity import sha256_hex
 from app.core.migrations import apply_migrations
 from app.core.relay_object import Opened, RelayCore
@@ -25,6 +25,31 @@ IP_SECRET = "ip-secret-for-tests-0123456789-abcdef"
 TOKEN_HASH = sha256_hex(TOKEN)
 PRODUCTION = Settings(environment="production")
 KEYED = Secrets(ip_hash_secret=IP_SECRET)
+
+
+class FailingDatabase:
+    """A database whose every call raises, as D1 does in an outage."""
+
+    MESSAGE = "d1 said secret-detail-0123456789"
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def fetch_one(self, sql: str, params: Params = ()) -> Row | None:
+        self.calls += 1
+        raise RuntimeError(self.MESSAGE)
+
+    async def fetch_all(self, sql: str, params: Params = ()) -> list[Row]:
+        self.calls += 1
+        raise RuntimeError(self.MESSAGE)
+
+    async def execute(self, sql: str, params: Params = ()) -> None:
+        self.calls += 1
+        raise RuntimeError(self.MESSAGE)
+
+    async def batch(self, statements: Any) -> None:
+        self.calls += 1
+        raise RuntimeError(self.MESSAGE)
 
 
 class Ops:

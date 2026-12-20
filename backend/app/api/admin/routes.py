@@ -15,6 +15,8 @@ from app.api.admin.models import (
     GlobalLimits,
     Health,
     InstanceView,
+    KillSwitchRequest,
+    KillSwitchResponse,
     LimitsRequest,
     LimitsResponse,
     Metrics,
@@ -51,8 +53,19 @@ def answered(result: BanResult) -> BanResponse:
     responses=UNAUTHORIZED,
 )
 async def get_limits(ctx: Ctx) -> dict[str, object]:
-    """The limits every instance gets. The kill switch is a Worker var and is read-only here."""
-    return admin.global_limits(ctx.settings)
+    """The limits every instance gets, and the kill switch as the var, the runtime flag and the effective value."""
+    return await admin.global_limits(ctx)
+
+
+@router.put(
+    "/limits/kill-switch",
+    operation_id="admin_set_kill_switch",
+    response_model=KillSwitchResponse,
+    responses=INVALID,
+)
+async def set_kill_switch(body: KillSwitchRequest, ctx: Ctx) -> dict[str, bool]:
+    """Turn the runtime kill switch on or off. The `KILL_SWITCH` var still forces it on."""
+    return await admin.set_kill_switch(ctx, body.enabled)
 
 
 @router.get(
@@ -144,6 +157,24 @@ async def ban_network(ip_hash: Hash, body: BanRequest, ctx: Ctx) -> Any:
     if not admin.reason_ok(body.reason):
         return problem(422, "invalid_reason")
     return answered(await admin.ban(ctx, BanKind.IP, ip_hash, body.reason))
+
+
+@router.post(
+    "/bans/networks/from-instance/{token_hash}",
+    operation_id="admin_ban_network_of_instance",
+    response_model=BanResponse,
+    responses={**NOT_FOUND, **INVALID, 409: {"model": Problem}},
+)
+async def ban_network_of_instance(token_hash: Hash, body: BanRequest, ctx: Ctx) -> Any:
+    """Ban the network an instance last connected from. 409 when no network is recorded for it."""
+    if not admin.reason_ok(body.reason):
+        return problem(422, "invalid_reason")
+    result = await admin.ban_network_of_instance(ctx, token_hash, body.reason)
+    if result is None:
+        return problem(404, "not_found")
+    if isinstance(result, admin.NoNetwork):
+        return problem(409, "no_network_recorded")
+    return answered(result)
 
 
 @router.delete(

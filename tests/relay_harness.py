@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from app.api.listener import resolve
+from app.api.listener import handoff_for
 from app.api.router import RouteKind, classify
 from app.config import DEFAULT_LIMITS, DEFAULT_RETENTION, Limits, Settings
 from app.core import failures
@@ -153,7 +153,7 @@ class Harness:
             self.respond(0, 405, {}, b"")
             return None
         assert route.kind is RouteKind.LISTENER
-        handoff = await resolve(self.db, route.token, self.now)
+        handoff, _ = await handoff_for(self.db, route.token, self.now)
         if isinstance(handoff, failures.Answer):
             self.respond(0, handoff.status, handoff.headers, b"")
             return None

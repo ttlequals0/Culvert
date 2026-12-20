@@ -61,6 +61,7 @@ REQUIRED_FIXTURES = {
     "listener_expired",
     "listener_offline",
     "listener_limited",
+    "listener_unavailable",
     "listener_timeout",
     "listener_method",
 }

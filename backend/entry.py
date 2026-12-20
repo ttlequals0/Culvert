@@ -26,7 +26,7 @@ from workers import DurableObject, Response, WorkerEntrypoint, fetch  # type: ig
 
 from app.api.contract import contract_payload
 from app.api.health import health_payload
-from app.api.listener import resolve
+from app.api.listener import connect_refusal, handoff_for
 from app.api.router import Route, RouteKind, classify
 from app.config import Secrets, Settings, secrets_from_vars, settings_from_vars
 from app.contract import CONNECT_HEADERS
@@ -51,7 +51,7 @@ from app.core.relay_object import (
 )
 from app.core.storage import SqlKeyValue
 from app.services.admin import AdminContext
-from app.services.limits import limited_answer
+from app.services.limits import kill_switch_answer
 from app.services.maintenance import run_hourly
 from app.utils.log import log_event
 from app.utils.security import admin_token_ok, secret_usable
@@ -133,11 +133,11 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
             case RouteKind.CONTRACT:
                 return json_reply(contract_payload(settings))
             case RouteKind.CONNECT if not settings.quotas.kill_switch:
-                return await self.connect(request)
+                return await self.connect(request, settings)
             case RouteKind.LISTENER if not settings.quotas.kill_switch:
-                return await self.listen(request, route)
+                return await self.listen(request, route, settings)
             case RouteKind.CONNECT | RouteKind.LISTENER:
-                answer = limited_answer(time.time())
+                answer = kill_switch_answer(settings)
                 log_event("worker", answer.status, 0, failures.error_class(answer))
                 return reply(answer) if route.kind is RouteKind.LISTENER else refusal(answer)
             case RouteKind.METHOD_NOT_ALLOWED:
@@ -147,7 +147,11 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
         log_event("worker", answer.status, 0, failures.error_class(answer))
         return reply(answer)
 
-    async def connect(self, request: Any) -> Any:
+    async def connect(self, request: Any, settings: Settings) -> Any:
+        switched = await connect_refusal(D1Database(self.env.DB), settings)
+        if switched is not None:
+            log_event("connect", switched.status, 0, failures.error_class(switched))
+            return refusal(switched)
         headers = {name: request.headers.get(name) or "" for name in CONNECT_HEADERS}
         parsed = parse_connect(headers)
         upgrade = (request.headers.get("upgrade") or "").lower()
@@ -157,10 +161,12 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
             return refusal(answer)
         return await object_for(self.env, sha256_hex(parsed.token)).fetch(request)
 
-    async def listen(self, request: Any, route: Route) -> Any:
-        handoff = await resolve(D1Database(self.env.DB), route.token, time.time())
+    async def listen(self, request: Any, route: Route, settings: Settings) -> Any:
+        handoff, error = await handoff_for(
+            D1Database(self.env.DB), route.token, time.time(), settings
+        )
         if isinstance(handoff, failures.Answer):
-            log_event("listener", handoff.status, 0, failures.error_class(handoff))
+            log_event("listener", handoff.status, 0, error)
             return reply(handoff)
         return await object_for(self.env, handoff).fetch(request)
 
@@ -265,7 +271,8 @@ class Relay(DurableObject):  # type: ignore[misc]
         client_ip = request.headers.get("cf-connecting-ip") or ""
         result = await self.core.connect(headers, today, client_ip)
         if result.refused is not None:
-            log_event("connect", result.refused.status, 0, failures.error_class(result.refused))
+            error = failures.error_class(result.refused) or result.error
+            log_event("connect", result.refused.status, 0, error)
             return refusal(result.refused)
         previous = list(self.ctx.getWebSockets())
         client, server = WebSocketPair.new().object_values()

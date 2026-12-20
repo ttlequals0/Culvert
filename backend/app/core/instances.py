@@ -51,6 +51,38 @@ async def lookup(db: Database, token_hash: str) -> Instance | None:
     return None if row is None else from_row(row)
 
 
+KILL_SWITCH_NAME = "kill_switch"
+# One row always comes back: the switch, then the instance columns, all NULL when no row matches.
+LOOKUP_WITH_SWITCH_SQL = (
+    f"SELECT (SELECT value FROM relay_settings WHERE name = '{KILL_SWITCH_NAME}') AS kill_switch, "
+    + ", ".join(f"i.{name.strip()} AS {name.strip()}" for name in COLUMNS.split(","))
+    + " FROM (SELECT 1) AS one LEFT JOIN instances AS i ON i.token_hash = ?"
+)
+
+
+async def lookup_with_switch(db: Database, token_hash: str) -> tuple[Instance | None, bool]:
+    """The instance row and the runtime kill switch in one query, the Worker's only listener read."""
+    row = await db.fetch_one(LOOKUP_WITH_SWITCH_SQL, [token_hash])
+    if row is None:
+        return None, False
+    instance = None if row["token_hash"] is None else from_row(row)
+    return instance, row["kill_switch"] == "1"
+
+
+async def kill_switch_on(db: Database) -> bool:
+    """The runtime kill switch alone, for a connect."""
+    row = await db.fetch_one("SELECT value FROM relay_settings WHERE name = ?", [KILL_SWITCH_NAME])
+    return row is not None and row["value"] == "1"
+
+
+async def set_kill_switch(db: Database, enabled: bool) -> None:
+    await db.execute(
+        "INSERT INTO relay_settings (name, value) VALUES (?, ?) "
+        "ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+        [KILL_SWITCH_NAME, "1" if enabled else "0"],
+    )
+
+
 async def register(
     db: Database,
     token_hash: str,

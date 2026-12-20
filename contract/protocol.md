@@ -24,8 +24,8 @@ Outcomes of the upgrade:
 | 401 | `secret_rejected` | The secret does not match the registered hash. |
 | 410 | `expired` | The token is tombstoned and can never be registered again. |
 | 426 | `protocol` | The relay does not support the protocol number. |
-| 429 | `limited` | The instance is banned or over a limit, registration from its network is rate limited, or the operator's kill switch is on. `Retry-After` is the seconds to the next UTC midnight, when daily limits reset. |
-| 5xx | none | The relay cannot serve the connect: a platform failure, or a relay that is not set up to register instances. The app retries with backoff. |
+| 429 | `limited` | The instance is banned or over a limit, registration from its network is rate limited, or the operator's kill switch is on. The switch is checked first, so it also answers a connect that would have been refused for another reason. `Retry-After` is the seconds to the next UTC midnight for a ban, a daily limit or the registration limit, and a short fixed wait while the kill switch is on. |
+| 5xx | none | The relay cannot serve the connect: a platform failure, a database error, or a relay that is not set up to register instances. A 503 carries `Retry-After`. The app retries with backoff. |
 
 An unseen token registers on its first authenticated connect (trust on first use): the relay stores the hash of the secret and answers 101. A later connect for the same token must present the same secret. One socket per token: a new authenticated connect closes the previous socket with 4001.
 
@@ -219,7 +219,8 @@ An `err` from the app with an `id` other than `origin_error`, including a code a
 | Token never registered | 404 | none | Answered by the Worker, no socket involved |
 | Token tombstoned | 410 | `expired` | Answered by the Worker |
 | Registered, socket down | 503 | `offline` | `Retry-After: 300` |
-| Banned, over a daily limit, or `maxStreams` streams already open | 429 | `limited` | `Retry-After`: seconds to the daily reset for a ban or a daily limit, 5 for the stream limit |
+| Banned, over a limit, or the kill switch on, which is checked first | 429 | `limited` | `Retry-After`: seconds to the next UTC midnight for a ban or a daily limit, 5 for `maxStreams`, a short fixed wait for the kill switch |
+| The token lookup in the database failed | 503 | none | `Retry-After: 30`. Answered by the Worker, no socket involved |
 | No `res` within 30 seconds | 504 | `timeout` | |
 | App sent `err` before `res` | 502 | `origin_error` | |
 | Method other than GET or HEAD | 405 | none | |

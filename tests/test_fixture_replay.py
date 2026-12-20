@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ops import FailingDatabase
 
 from app.config import DEFAULT_LIMITS, DEFAULT_TIMING
 from app.core import bans, instances
@@ -118,6 +119,8 @@ async def replay(name: str) -> None:
         limits = replace(limits, window_bytes=8, chunk_bytes=4)
     harness = Harness(limits)
     await prepare(harness, name)
+    if name == "listener_unavailable":
+        harness.db = FailingDatabase()  # type: ignore[assignment]
     if name == "rotate_failed":
         harness.db = RejectingRotation(harness.db)
     streams: dict[int, int] = {}

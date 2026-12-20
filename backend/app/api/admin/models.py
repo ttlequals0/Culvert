@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StrictBool, StringConstraints
 
 Sha256Hex = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 PositiveInt = Annotated[int, Field(gt=0, le=2**53 - 1)]
@@ -55,8 +55,20 @@ class GlobalLimits(BaseModel):
     dailyRequests: int
     dailyBytes: int
     registrationsPerIpPerDay: int
-    killSwitch: bool
+    killSwitch: bool = Field(description="The effective value: the var or the runtime flag.")
+    killSwitchVar: bool
+    killSwitchRuntime: bool
     provisional: bool
+
+
+class KillSwitchRequest(BaseModel):
+    enabled: StrictBool
+
+
+class KillSwitchResponse(BaseModel):
+    killSwitch: bool
+    killSwitchVar: bool
+    killSwitchRuntime: bool
 
 
 class InstanceView(BaseModel):

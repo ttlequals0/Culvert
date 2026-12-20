@@ -25,3 +25,5 @@ MinusPod pins a version and checks it strictly, by the same rule it uses for
 AdSieve: the major must match and the relay's minor must be equal or newer.
 On a mismatch MinusPod pauses Culvert and reports that the relay version is
 not supported.
+
+A documented status that clients already treat as retryable does not change the contract. The 503 with `Retry-After` for a database error is one: the 5xx row for a connect in `protocol.md` and the 503 without `X-Culvert` in the listener table cover it. It adds no field, frame or meaning, so the contract stays at 0.1.0. A different value for the kill switch `Retry-After` does not change it either.

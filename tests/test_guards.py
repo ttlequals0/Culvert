@@ -277,3 +277,16 @@ def test_no_module_prints_a_request_value_through_an_error_message() -> None:
                 for argument in node.exc.args:
                     text = ast.unparse(argument)
                     assert not re.search(r"\b(url|token|secret|ip)\b", text), f"{path}: {text}"
+
+
+def test_a_caught_exception_on_the_listener_and_connect_path_is_used_only_for_its_class() -> None:
+    seen = 0
+    for path in (APP / "api" / "listener.py", APP / "core" / "relay_object.py"):
+        for handler in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(handler, ast.ExceptHandler) or handler.name is None:
+                continue
+            seen += 1
+            text = "\n".join(ast.unparse(statement) for statement in handler.body)
+            uses = len(re.findall(rf"\b{handler.name}\b", text))
+            assert uses == text.count(f"type({handler.name}).__name__"), f"{path}:{handler.lineno}"
+    assert seen >= 2

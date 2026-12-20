@@ -43,7 +43,7 @@ One episode from a test instance to a podcast app.
 | C-1.3 | Durable Object: accept socket with the hibernation API, first-wins registration, secret check, one socket per instance | `backend/app/core/relay_object.py` | Wrong secret answers 401; a second connect closes the first |
 | C-1.4 | One GET stream: `req`, `res`, binary frames, `end`, status and header pass-through | same | A 100 MB file arrives identical, byte for byte |
 | C-1.5 | `/v1/health` and `/v1/contract` | `backend/app/api/` | Both answer with the version from `version.py` |
-| C-1.6 | Deploy to `culvert.minuspod.app` through the C-1.9 job; add the Cache Rule that bypasses cache, set the custom domain and turn on "Always Use HTTPS" with a script | `scripts/zone_setup.py` | Hostname serves `/v1/health`, and a plain `http://` request is redirected |
+| C-1.6 | Deploy to `culvert.minuspod.app` through the C-1.9 job; the deploy creates the custom domain from `routes` in `wrangler.toml`. A script adds the Cache Rule and turns on "Always Use HTTPS" | `scripts/zone_setup.py`, `wrangler.toml` | Hostname serves `/v1/health`, and a plain `http://` request is redirected |
 | C-1.7 | Smoke test against a local Worker, in CI | `scripts/smoke_worker.py` | CI runs it on every pull request |
 | C-1.8 | D1 `instances` table: migration, the write at registration, and the Worker lookup of the token hash on each listener request | `migrations/`, `backend/entry.py`, `backend/app/core/relay_object.py` | An unknown token answers 404 and a tombstoned one 410, without waking a Durable Object |
 | C-1.9 | `deploy` job on a push to main, after the checks and the Worker smoke test: deploy, check the deployed version, roll back on failure, as in AdSieve. Cloudflare token and account ID are repository secrets. | `.github/workflows/main.yml` | A merge to main deploys; a failed version check rolls back; nothing deploys from a branch |
@@ -149,8 +149,8 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 | ID | Task | Where |
 |---|---|---|
 | C-8.1 | Privacy statement with the four points, every claim checked against the code before beta | `docs/privacy.md` |
-| C-8.2 | Operations: the deploy job, `scripts/zone_setup.py` (custom domain, Cache Rule, "Always Use HTTPS"), vars, secrets, admin token | `docs/operations.md` |
-| C-8.3 | Development, admin API, status | `docs/` |
+| C-8.2 | Operations: the deploy job, `scripts/zone_setup.py` (Cache Rule, "Always Use HTTPS"; the custom domain comes from `routes` in `wrangler.toml`), vars, secrets, admin token | [`docs/operations.md`](operations.md) |
+| C-8.3 | Development, admin API, status | [`docs/operations.md`](operations.md), [`docs/status.md`](status.md) |
 | C-8.4 | Acceptable-use statement and how a complaint is handled | `docs/acceptable-use.md` |
 | M-8.1 | New page | `docs/culvert.md` |
 | M-8.2 | Updates | `security-and-storage.md`, `feeds-and-usage.md`, `environment-variables.md`, `installation.md`, `feature-index.md`, `limitations.md` |

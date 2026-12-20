@@ -118,6 +118,37 @@ def test_resolve_is_one_query_by_primary_key() -> None:
     assert asyncio.run(run()) == 1
 
 
+def test_resolve_is_one_query_whatever_the_token_or_the_switch() -> None:
+    async def run() -> list[int]:
+        db = await database()
+        await instances.register(db, sha256_hex(TOKEN), SECRET_HASH, "2026-12-19")
+        counts = []
+        for switched in (False, True):
+            await instances.set_kill_switch(db, switched)
+            for token in (TOKEN, "e5" * 32):  # a registered token and an unknown one
+                before = db.queries
+                await resolve(db, token)
+                counts.append(db.queries - before)
+        return counts
+
+    assert asyncio.run(run()) == [1, 1, 1, 1]
+
+
+def test_the_switch_comes_back_with_the_row_and_without_one() -> None:
+    async def run() -> list[tuple[bool, bool]]:
+        db = await database()
+        await instances.register(db, sha256_hex(TOKEN), SECRET_HASH, "2026-12-19")
+        seen = []
+        for switched in (False, True):
+            await instances.set_kill_switch(db, switched)
+            for token in (TOKEN, "e5" * 32):
+                row, flag = await instances.lookup_with_switch(db, sha256_hex(token))
+                seen.append((row is not None, flag))
+        return seen
+
+    assert asyncio.run(run()) == [(True, False), (False, False), (True, True), (False, True)]
+
+
 def test_split_statements() -> None:
     assert split_statements("-- c\nSELECT 1;\n\nSELECT\n 2;\n") == ["SELECT 1;", "SELECT\n 2;"]
 

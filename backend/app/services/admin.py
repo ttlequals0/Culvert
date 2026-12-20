@@ -107,6 +107,22 @@ async def ban_from_url(ctx: AdminContext, url: str, reason: str) -> BanResult | 
     return None if token_hash is None else await ban(ctx, BanKind.TOKEN, token_hash, reason)
 
 
+class NoNetwork:
+    """An instance with no recorded network: it connected in development mode, or its record expired."""
+
+
+async def ban_network_of_instance(
+    ctx: AdminContext, token_hash: str, reason: str
+) -> BanResult | NoNetwork | None:
+    """Ban the network an instance last connected from. None when the instance is unknown."""
+    row = await instances.lookup(ctx.db, token_hash)
+    if row is None or row.tombstone:
+        return None
+    if row.last_ip_hash is None:
+        return NoNetwork()
+    return await ban(ctx, BanKind.IP, row.last_ip_hash, reason)
+
+
 @dataclass(frozen=True)
 class LimitsChange:
     streams: int | None
@@ -125,14 +141,28 @@ async def set_instance_limits(
     return bool(await _notify(ctx, [token_hash]))
 
 
-def global_limits(settings: Settings) -> dict[str, object]:
-    """The defaults every instance gets. The kill switch is a Worker var and is shown, not set."""
+async def kill_switch_state(ctx: AdminContext) -> dict[str, bool]:
+    """The Worker var, the runtime flag and the effective value. The var forces it on."""
+    runtime = await instances.kill_switch_on(ctx.db)
+    var = ctx.settings.quotas.kill_switch
+    return {"killSwitch": var or runtime, "killSwitchVar": var, "killSwitchRuntime": runtime}
+
+
+async def set_kill_switch(ctx: AdminContext, enabled: bool) -> dict[str, bool]:
+    """Set or clear the runtime flag. It takes effect on the next request, with no deploy."""
+    await instances.set_kill_switch(ctx.db, enabled)
+    return await kill_switch_state(ctx)
+
+
+async def global_limits(ctx: AdminContext) -> dict[str, object]:
+    """The defaults every instance gets and the kill switch state."""
+    settings = ctx.settings
     return {
         "maxStreams": settings.limits.max_streams,
         "dailyRequests": settings.quotas.daily_requests,
         "dailyBytes": settings.quotas.daily_bytes,
         "registrationsPerIpPerDay": settings.quotas.registrations_per_ip_day,
-        "killSwitch": settings.quotas.kill_switch,
+        **await kill_switch_state(ctx),
         "provisional": True,
     }
 

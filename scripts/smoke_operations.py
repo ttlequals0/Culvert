@@ -218,6 +218,41 @@ async def check_ban_from_url(port: int, server: DevServer) -> None:
     expect("a url with no token", status, 422)
 
 
+async def check_database_failure(port: int, server: DevServer) -> None:
+    tok = token(0x44)
+    stand_in, task = await serving(port, tok, "203.0.113.44")
+    await asyncio.to_thread(server.sql, "ALTER TABLE instances RENAME TO instances_hidden")
+    try:
+        status, headers = await get(port, tok)
+        expect("listener with no database table", (status, headers.get("x-culvert")), (503, None))
+        expect("its Retry-After", headers.get("retry-after"), "30")
+    finally:
+        await asyncio.to_thread(server.sql, "ALTER TABLE instances_hidden RENAME TO instances")
+    expect("listener once the table is back", (await get(port, tok))[0], 200)
+    task.cancel()
+    await stand_in.ws.close()
+
+
+async def check_ban_network_of_instance(port: int) -> None:
+    tok = token(0x99)
+    stand_in, task = await serving(port, tok, "203.0.113.99")
+    path = f"/admin/v1/bans/networks/from-instance/{hash_of(tok)}"
+    status, body = await admin(port, "POST", path, {"reason": "abuse"})
+    expect(
+        "ban the network of an instance", (status, body["kind"], body["notified"]), (200, "ip", 1)
+    )
+    await closed_with(stand_in.ws, 4002, "its network was banned")
+    status, headers = await refused(port, connect_headers(tok, "203.0.113.99"))
+    expect("connect from the banned network", (status, headers.get("x-culvert")), (429, "limited"))
+    lifted = await admin(port, "DELETE", f"/admin/v1/bans/networks/{body['hash']}")
+    expect("lift the network ban", lifted[0], 200)
+    unknown = f"/admin/v1/bans/networks/from-instance/{'0' * 64}"
+    expect(
+        "an unknown instance", await admin(port, "POST", unknown, {}), (404, {"error": "not_found"})
+    )
+    task.cancel()
+
+
 async def check_registration_limit(port: int) -> None:
     ip = "203.0.113.77"
     kept = []
@@ -334,6 +369,8 @@ async def run_operations(server: DevServer, receiver: Receiver) -> None:
         ("over the daily limit", lambda: check_over_limit(port)),
         ("ban and unban", lambda: check_ban_and_unban(port)),
         ("ban from a url", lambda: check_ban_from_url(port, server)),
+        ("database failure", lambda: check_database_failure(port, server)),
+        ("ban the network of an instance", lambda: check_ban_network_of_instance(port)),
         ("registration limit", lambda: check_registration_limit(port)),
         ("expiry", lambda: check_expiry(port, server)),
         ("self-heal", lambda: check_self_heal(port, server)),
@@ -379,13 +416,42 @@ async def check_unconfigured(server: DevServer) -> None:
     expect("the relay is up", (await request(port, "GET", "/v1/health"))[0], 200)
 
 
-async def check_kill_switch(server: DevServer) -> None:
+async def check_kill_switch_runtime(server: DevServer) -> None:
+    port = server.port
+    tok = token(0x88)
+    stand_in, task = await serving(port, tok, "203.0.113.88")
+    expect("before the switch", (await get(port, tok))[0], 200)
+    status, body = await admin(port, "PUT", "/admin/v1/limits/kill-switch", {"enabled": True})
+    expect("switch on", (status, body["killSwitch"], body["killSwitchVar"]), (200, True, False))
+    for label, tok_in_use in (("registered", tok), ("unknown", token(0x89))):
+        status, headers = await get(port, tok_in_use)
+        expect(f"{label} listener", (status, headers.get("x-culvert")), (429, "limited"))
+        expect(f"{label} listener Retry-After", headers.get("retry-after"), "900")
+    status, headers = await refused(port, connect_headers(token(0x8A), "203.0.113.138"))
+    expect("connect with the switch", (status, headers.get("x-culvert")), (429, "limited"))
+    expect("health still answers", (await request(port, "GET", "/v1/health"))[0], 200)
+    status, body = await admin(port, "GET", "/admin/v1/limits")
+    expect("limits", (status, body["killSwitchRuntime"], body["killSwitch"]), (200, True, True))
+    if stand_in.ws.protocol.close_rcvd is not None:
+        raise Failed("the switch closed a live socket")
+    status, body = await admin(port, "PUT", "/admin/v1/limits/kill-switch", {"enabled": False})
+    expect("switch off", (status, body["killSwitch"]), (200, False))
+    expect("service restored", (await get(port, tok))[0], 200)
+    task.cancel()
+    await stand_in.ws.close()
+
+
+async def check_kill_switch_var(server: DevServer) -> None:
     port = server.port
     status, headers = await get(port, token(0x88))
-    expect("listener with the kill switch", (status, headers.get("x-culvert")), (429, "limited"))
+    expect("listener with the var", (status, headers.get("x-culvert")), (429, "limited"))
     status, headers = await refused(port, connect_headers(token(0x88), "203.0.113.88"))
-    expect("connect with the kill switch", (status, headers.get("x-culvert")), (429, "limited"))
+    expect("connect with the var", (status, headers.get("x-culvert")), (429, "limited"))
     expect("health still answers", (await request(port, "GET", "/v1/health"))[0], 200)
+    path = "/admin/v1/limits/kill-switch"
+    status, body = await admin(port, "PUT", path, {"enabled": False})
+    expect("a cleared flag", (status, body["killSwitch"], body["killSwitchVar"]), (200, True, True))
+    expect("the var still wins", (await get(port, token(0x88)))[0], 429)
 
 
 def phases() -> list[tuple[str, list[str], Any, float]]:
@@ -398,9 +464,20 @@ def phases() -> list[tuple[str, list[str], Any, float]]:
             90.0,
         ),
         (
-            "kill switch",
-            ["ENVIRONMENT:smoke", "KILL_SWITCH:true", f"IP_HASH_SECRET:{IP_SECRET}"],
-            check_kill_switch,
+            "kill switch set through the admin API",
+            ["ENVIRONMENT:smoke", f"ADMIN_TOKEN:{ADMIN_TOKEN}", f"IP_HASH_SECRET:{IP_SECRET}"],
+            check_kill_switch_runtime,
+            90.0,
+        ),
+        (
+            "kill switch var",
+            [
+                "ENVIRONMENT:smoke",
+                "KILL_SWITCH:true",
+                f"ADMIN_TOKEN:{ADMIN_TOKEN}",
+                f"IP_HASH_SECRET:{IP_SECRET}",
+            ],
+            check_kill_switch_var,
             90.0,
         ),
     ]

@@ -42,6 +42,8 @@ both this repo and MinusPod, is in [docs/build-plan.md](docs/build-plan.md).
 |---|---|
 | [Design](docs/design.md) | What is being built and why, and the alternatives that were not chosen |
 | [Build plan](docs/build-plan.md) | The order of work for this repo and MinusPod |
+| [Operations](docs/operations.md) | Deploying and running the relay: setup, vars, limits, bans, webhooks, logs, troubleshooting |
+| [Status](docs/status.md) | What is built, what is verified only locally, measurements and known gaps |
 | [Privacy and retention](docs/privacy.md) | What the relay can see, what it stores, for how long |
 | [Acceptable use](docs/acceptable-use.md) | What the relay is for, limits and bans, how a complaint is handled |
 
@@ -56,7 +58,7 @@ To report a feed served through the relay, use the [takedown request form](https
 | `backend/app/` | Plain Python the Worker runs: routing, frames, stream state, identity, D1 access, limits, the alarm scheduler, webhooks |
 | `backend/app/api/admin/` | The admin routes on FastAPI, imported only when an admin request arrives |
 | `contract/` | The frame specification, OpenAPI document and fixtures, with their own version, and the generated `admin-openapi.json` |
-| `docs/` | Design, build plan, privacy and acceptable use |
+| `docs/` | Design, build plan, operations, status, privacy and acceptable use |
 | `migrations/` | D1 migrations, and how a deploy applies them |
 | `scripts/` | CI checks, the local Worker smoke test, the deploy helpers and the zone setup |
 | `tests/` | Tests, run by `scripts/run_ci_checks.sh` |
@@ -88,7 +90,13 @@ The whole run takes about three minutes. Use `--size-mib` for a
 different size. It needs network access to fetch wrangler on first use and never contacts
 Cloudflare's API. Wrangler comes from `uv run pywrangler`, never from `npm install`.
 
-`uv run python scripts/generate_openapi.py` rewrites `contract/admin-openapi.json` from the admin app.
+### Admin API
+
+The operator routes under `/admin/v1` are FastAPI routes in `backend/app/api/admin/routes.py`, backed by
+`backend/app/services/admin.py`. `contract/admin-openapi.json` is generated from them and never edited by hand.
+`uv run python scripts/generate_openapi.py` rewrites it, and `uv run python scripts/generate_openapi.py --check`
+fails when it is out of date. `scripts/run_ci_checks.sh` runs the check. How to call the routes is in
+[docs/operations.md](docs/operations.md#bans-and-takedowns).
 
 `scripts/zone_setup.py` sets the zone's cache rule and Always Use HTTPS through the Cloudflare
 API, and deploys go through the `deploy` job on main. See [migrations/README.md](migrations/README.md).

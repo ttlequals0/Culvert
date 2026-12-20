@@ -9,6 +9,7 @@ from ops import (
     DAY,
     IP_SECRET,
     KEYED,
+    NOON,
     PRODUCTION,
     TOKEN_HASH,
     Ops,
@@ -18,12 +19,19 @@ from ops import (
 )
 from rig import OTHER, SECRET, TOKEN
 
-from app.config import DEFAULT_RETENTION, DEFAULT_TIMING, Settings
+from app.config import (
+    DEFAULT_QUOTAS,
+    DEFAULT_RETENTION,
+    DEFAULT_TIMING,
+    Settings,
+    settings_from_vars,
+)
 from app.contract import CloseCode
 from app.core import bans, failures, instances
 from app.core.bans import BanKind
 from app.core.relay_object import Abort, CloseAll, Opened
 from app.core.scheduler import Job, Schedule
+from app.services.limits import kill_switch_answer, limited_answer
 from app.utils.security import ip_hash
 
 HOUR = 3600
@@ -641,8 +649,41 @@ def test_the_kill_switch_refuses_connects_and_requests() -> None:
     ops = Ops(with_quotas(Settings(), kill_switch=True))
 
     async def work() -> None:
-        assert (await ops.connect(ops.core())).refused == failures.limited_until(12 * HOUR)
-        assert open_get(ops.core()) == failures.limited_until(12 * HOUR)
+        kill_switch = failures.limited_until(DEFAULT_QUOTAS.kill_switch_retry_s)
+        assert kill_switch.headers["retry-after"] == "900"
+        assert (await ops.connect(ops.core())).refused == kill_switch
+        assert open_get(ops.core()) == kill_switch
+        assert kill_switch_answer(ops.settings) == kill_switch
+
+    run(ops, work)
+
+
+def test_the_kill_switch_retry_after_is_a_var_and_daily_limits_keep_midnight() -> None:
+    settings = settings_from_vars({"KILL_SWITCH": "true", "KILL_SWITCH_RETRY_S": "60"}.get)
+    assert kill_switch_answer(settings) == failures.limited_until(60)
+    assert limited_answer(NOON) == failures.limited_until(12 * HOUR)
+
+
+def test_a_row_deleted_keeps_the_overrides_and_loses_the_ban() -> None:
+    ops = Ops()
+
+    async def work() -> None:
+        core = ops.core()
+        await ops.connect(core)
+        await instances.set_overrides(ops.db, TOKEN_HASH, 2, 500, 1024)
+        await bans.add(ops.db, BanKind.TOKEN, TOKEN_HASH, "test", ops.today)
+        await core.refresh(True)
+        await ops.db.execute("DELETE FROM instances")
+        await ops.db.execute("DELETE FROM bans")
+        assert (await ops.connect(core)).refused is None
+        row = await instances.lookup(ops.db, TOKEN_HASH)
+        assert row is not None
+        assert (row.streams_override, row.daily_requests_override, row.daily_bytes_override) == (
+            2,
+            500,
+            1024,
+        )
+        assert not row.banned
 
     run(ops, work)
 

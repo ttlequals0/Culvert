@@ -91,6 +91,7 @@ def test_quota_timing_and_cap_vars_override_the_defaults() -> None:
         "DAILY_BYTES": 2048,
         "REGISTRATIONS_PER_IP_DAY": "1",
         "KILL_SWITCH": "TRUE",
+        "KILL_SWITCH_RETRY_S": "42",
         "FLUSH_INTERVAL_S": "5",
         "CHECK_INTERVAL_S": 7,
         "CAP_D1_WRITES": "50",
@@ -100,6 +101,7 @@ def test_quota_timing_and_cap_vars_override_the_defaults() -> None:
     settings = settings_from_vars(values.get)
     assert (settings.quotas.daily_requests, settings.quotas.daily_bytes) == (10, 2048)
     assert settings.quotas.registrations_per_ip_day == 1 and settings.quotas.kill_switch
+    assert settings.quotas.kill_switch_retry_s == 42
     assert (settings.timing.flush_interval_s, settings.timing.check_interval_s) == (5, 7)
     assert (settings.caps.d1_writes, settings.caps.warn_percent) == (50, 90)
     assert settings.retention.idle_expiry_s == 12

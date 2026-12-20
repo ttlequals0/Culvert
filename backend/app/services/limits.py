@@ -33,5 +33,10 @@ def effective(settings: Settings, overrides: Overrides) -> Effective:
 
 
 def limited_answer(now: float) -> failures.Answer:
-    """429 `limited` with Retry-After set to the seconds left in the UTC day."""
+    """429 `limited` for a ban or a daily limit, with Retry-After set to the seconds left in the UTC day."""
     return failures.limited_until(seconds_to_next_day(now))
+
+
+def kill_switch_answer(settings: Settings) -> failures.Answer:
+    """429 `limited` for the kill switch, with the short fixed Retry-After from the settings."""
+    return failures.limited_until(settings.quotas.kill_switch_retry_s)
