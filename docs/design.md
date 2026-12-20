@@ -48,50 +48,16 @@ Before the load test, the plan is to measure CPU per frame and wake latency. It 
 
 ## MinusPod changes
 
-The app side lives in the MinusPod repository, on a feature branch that merges at the end ([build-plan.md](build-plan.md)).
+The app side lives in the MinusPod repository on a feature branch that merges at the end ([build-plan.md](build-plan.md)), and its own docs describe it. The decisions that shape the relay:
 
-### Settings and client
-
-- `culvert_enabled` (default off) and `culvert_server_url` (default the official relay, HTTPS only except localhost). The route token, instance secret and slug key are stored through the encrypted secret path, so API tokens cannot read them, and secret encryption must be set up to enable Culvert. They live in the settings table, so every backup holds them.
-- The client is a new module with the `websockets` dependency. It runs only in the background leader, so there is one socket per install whatever the Gunicorn worker count. One reader thread owns the socket, and a pool of 8 worker threads (the stream cap) calls the Flask app in process and streams the response back as frames.
-- Each call is flagged as a feed-listener request (`minuspod.feed_listener` in the WSGI environ), so the same allowlist as the feed-only port applies. The listener's IP is set directly on the in-process request, so no forwarded-header trust is involved. No extra port or bind configuration is needed. The client writes its own access line through `redact_feed_credentials`, and starts and stops on a settings change without a restart.
-
-### Remote address alongside the local one
-
-- A request through Culvert is served a feed with remote URLs, and a direct request is served as today. Enabling or disabling Culvert changes no local subscription and no slug, and `BASE_URL` is not involved. Moving a show between local and remote means re-adding it in the app, and the OPML export is the bulk path.
-- The copy button becomes a dropdown, feed objects return both addresses, and OPML export can write either. The Recents feed has a fixed path that names no show, so it is not hashed, and the episodes inside use hashed slugs.
-- gPodder and Audiobookshelf sync each choose which address to push, default local. Turning Culvert off leaves a remote target's addresses and shows a warning, because falling back to local would swap subscriptions on other devices twice for what may be a short pause.
-- `serve_rss` caches one feed per show with the local address baked in. Culvert never touches that cache. A request through Culvert has its links rewritten in the copy being sent (the local address becomes the Culvert address and each slug becomes its hash), extending `_on_served_address` where `_personalize_rss_for_subscriber` already swaps a scoped key. Treating Culvert as a second address would make local and remote requests invalidate each other's cache. The rewrite is deterministic, so conditional requests still get a 304. If it ever costs too much, the fallback is a second cached copy per show. Measurements are in [status.md](status.md#measurements).
-
-### Enable, disable, reset
-
-- The label is "Culvert (feed relay)", marked Beta. Enabling shows one prompt: the address is public through the relay, the operator can see traffic in transit, the server must stay on, and feed keys turn on if off. On confirm MinusPod generates the three values and connects. States: connected, reconnecting, offline, limited, plus the last error.
-- Disable closes the socket and keeps the values, so remote URLs answer 503 while off and work again unchanged. Reset address creates new values and URLs, behind a warning. Changing the relay server is a reset, so nothing registered with one relay is ever presented to another.
-- MinusPod never regenerates values silently. It shows a specific state and waits: address lost, secret rejected, address in use by another instance, relay version not supported. Culvert is unavailable in demo mode.
-
-### Authenticated feeds
-
-Culvert requires the global Authenticated feeds setting. It is on by default for new installs and unchanged by an upgrade, turned on when Culvert is enabled on an install with keys off (local URLs change once, and the prompt says so), and cannot be turned off while Culvert is on. A request through Culvert without a valid key is refused before any processing, whatever the public processing setting is.
-
-### First-run setup
-
-A "Feed access" step offers Culvert relay, My own address (a reverse proxy or tunnel) and Local network only (apps that fetch on the device). Choosing Culvert shows a short disclosure first. All can be changed later in Settings.
-
-### macOS app
-
-MinusPod's macOS app (released in 2.104.30) is not sandboxed, runs one Gunicorn worker, has the user save the encryption key and opens at login, and a dependency in `requirements.txt` is bundled and signed. What Culvert adds:
-
-- The launcher keeps the Mac from idle-sleeping while Culvert is on (a menu item turns it off), because a sleeping Mac answers 503. A closed lid still sleeps.
-- It tells the server to reconnect on wake and on a network change, shows the Culvert state in the menu bar, and the client closes its socket as soon as shutdown starts, inside the launcher's 15 second quit watchdog.
-- The Mac setup offers Culvert (suggested) and Local network only. With "Allow Other Devices on My Network" off the server listens on `127.0.0.1` only and Culvert still works, because relayed requests are handled in process.
-- An app too old for a relay's major version pauses Culvert, and MinusPod's update check tells the user.
-- **VERIFY**: the bundled Python trusts the relay's certificate. The client builds its TLS context from `certifi`, and the Mac smoke test opens a TLS connection to prove it.
-
-The Mac's local address is its `.local` name, or its IPv4 address when it has no name. `.local` survives an IP change but resolves by multicast, which some Android versions and Wi-Fi networks block, and an IP resolves everywhere but changes with DHCP. MinusPod 2.104.31 mirrors the request's own address (`served_base_url()`, `_on_served_address()`) and adds "Add to My Phone", a QR code opening a `/pair/<token>` page that picks the name if it resolves on the phone and the IP otherwise. A phone subscribed by IP still breaks when the IP changes, so MinusPod notifies the user. The remote address does not change at all.
-
-### Docs
-
-MinusPod gets `docs/culvert.md` and updates to its security, feeds, environment variable, installation, feature index and limitations pages. Default-on feed keys get their own release-notes line.
+- Settings `culvert_enabled` (default off) and `culvert_server_url` (default the official relay, HTTPS only except localhost). The three identity values sit in the encrypted secret path, so API tokens cannot read them, and secret encryption must be set up first. Every backup holds them.
+- The client runs only in the background leader, so there is one socket per install. One reader thread owns the socket and 8 worker threads (the stream cap) call the Flask app in process, flagged as feed-listener requests so the feed-only port's allowlist applies. The listener's IP is set directly on the in-process request, so no forwarded-header trust is involved, and no extra port is needed.
+- A request through Culvert is served remote URLs and a direct one as today, so enabling or disabling Culvert changes no subscription or slug. Moving a show between local and remote means re-adding it (OPML is the bulk path). gPodder and Audiobookshelf sync each choose which address to push, default local, and turning Culvert off leaves a remote target's addresses and warns, because falling back would swap subscriptions on other devices twice.
+- The cached feed keeps the local address and is never rewritten. A request through Culvert has its links rewritten in the copy sent (address and slug hash), extending `_on_served_address`, because a second address in the cache would make local and remote requests invalidate each other. The rewrite is deterministic, so conditional requests still get a 304. The fallback is a second cached copy ([measurements](status.md#measurements)).
+- Enabling shows one prompt, then generates the values and connects. Disable keeps the values. Reset, and changing the relay server, create new values and URLs behind a warning, so nothing registered with one relay is presented to another. MinusPod never regenerates values silently: it shows address lost, secret rejected, address in use by another instance or relay version not supported, and waits.
+- Authenticated feeds are required while Culvert is on: default for new installs, turned on at enable (local URLs change once, and the prompt says so), not switchable off. A request without a valid key is refused before any processing.
+- The macOS launcher keeps the Mac awake while Culvert is on, reconnects on wake and a network change and closes the socket as soon as shutdown starts, inside its 15 second quit watchdog. **VERIFY**: the bundled Python trusts the relay's certificate, with a TLS context built from `certifi`.
+- A Mac's `.local` name resolves by multicast, which some networks and Android versions block, and its IP changes with DHCP. MinusPod 2.104.31 serves a feed on the address the request came in on and adds "Add to My Phone", a QR code for a `/pair/<token>` page that picks the name if it resolves on the phone and the IP otherwise. The remote address never changes.
 
 ## Access and hosting
 

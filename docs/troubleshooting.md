@@ -31,15 +31,13 @@ A socket that drops mid-stream aborts the response, and the podcast app resumes 
 
 ## What an instance sees on connect
 
-| Status | `X-Culvert` | Cause |
-|---|---|---|
-| 400 | none | A header is missing, the token or secret is not 64 lowercase hex characters, or the request is not a WebSocket upgrade. |
-| 401 | `secret_rejected` | The secret does not match the registered hash. Often a restored database backup. |
-| 410 | `expired` | The address is tombstoned. |
-| 426 | `protocol` | The relay does not support the protocol number sent. |
-| 429 | `limited` | Banned, over a daily limit, registration limit for its network, or the kill switch. `Retry-After` is the seconds to the next UTC midnight, or `KILL_SWITCH_RETRY_S` for the kill switch. |
-| 503 | none | A first registration with no usable `IP_HASH_SECRET` or an unparseable connecting address, outside development. `Retry-After: 300`. |
-| 503 | none | A first registration while D1 fails. `Retry-After: 30`. The log line has route `connect` and the exception type name. |
+Statuses are in [protocol.md](../contract/protocol.md#connect). Causes:
+
+- 400: a header is missing, the token or secret is not 64 lowercase hex characters, or the request is not a WebSocket upgrade.
+- 401 `secret_rejected`: the secret does not match the registered hash, often after a restored database backup.
+- 410 `expired`: the address is tombstoned. 426 `protocol`: the relay does not support the protocol number sent.
+- 429 `limited`: banned, over a daily limit, the registration limit for its network, or the kill switch. `Retry-After` is the seconds to the next UTC midnight, or `KILL_SWITCH_RETRY_S` for the kill switch.
+- 503: a first registration with no usable `IP_HASH_SECRET` or an unparseable connecting address outside development (`Retry-After: 300`), or while D1 fails (`Retry-After: 30`, log route `connect` with the exception type name).
 
 ## Close codes and stream cancels
 

@@ -48,9 +48,8 @@ A tombstone in either store wins over its absence in the other, because it only 
 
 ## Hardening
 
-- Every listener response, the origin's and the relay's own, carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`. All instances share one origin, so none may serve markup or script there. An origin cannot send either header, because neither is in the returned allowlist.
-- The relay's own answers carry `Cache-Control: no-store`.
-- A plain `http` request is answered 308 in production.
+- Every listener response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`, because all instances share one origin and none may serve markup or script there. An origin cannot send either.
+- Production answers plain `http` with 308, and the relay's own answers carry `Cache-Control: no-store`.
 - Invocation logs and traces are off, because they store headers and client addresses.
 - The webhook sender does not follow redirects. Ban reasons cannot hold an address or a long hex value, and the ban route never echoes its input.
 - No exception leaves the Worker or an object: it is logged by class name and answered 500.
@@ -58,7 +57,4 @@ A tombstone in either store wins over its absence in the other, because it only 
 
 ## Rules the code keeps
 
-- Never stored: route token, instance secret, show-name key, paths, slug hashes, query strings, feed keys, listener IPs, user agents, show or episode identifiers.
-- Never logged: path, query, token, token hash, listener IP, user agent, range values.
-- No D1 write on a request path.
-- Tests fail if a forbidden field is logged, if the Workers Cache API is called, or if the listener path imports FastAPI.
+What is never stored or logged is in [privacy.md](privacy.md#what-the-relay-never-stores). No D1 write happens on a request path. Tests fail if a forbidden field is logged, if the Workers Cache API is called, or if the listener path imports FastAPI.

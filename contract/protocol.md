@@ -256,35 +256,30 @@ The relay reports its limits in `ready`. The defaults:
 | Minimum drain per stall window | 65536 bytes |
 | Stream lifetime cap | 21600 seconds (6 hours) |
 
-The window, chunk and stream limits are served at `GET /v1/contract`. The daily numbers are placeholders until the load test and are not part of the contract: an operator can change them, and a relay can give one instance different values. `ready` reports the stream limit that applies to that instance.
+The window, chunk and stream limits are served at `GET /v1/contract`. The daily numbers are placeholders until the load test and are not part of the contract: an operator can change them, and a relay can give one instance different values. `ready` reports the stream limit that applies to that instance. The daily limits reset at UTC midnight and are best effort: a stream the platform cuts off is not counted, and an instance may pass a limit by up to one frame. A listener over a limit gets 429 until the reset. An expired address answers 410 to listeners and to a connect and cannot be registered again. The relay refuses to start with a `chunkBytes` or an ack interval larger than `windowBytes`.
 
-The daily limits count from the Durable Object's own counters and reset at UTC midnight. They are best effort: a stream that the platform cuts off before it ends is not counted, and an instance may pass a limit by up to one frame before the relay reacts. A listener over a limit gets 429 with `Retry-After` until the reset. The idle period runs from the last moment the instance was connected: a connect, or the socket closing, restarts it, and a socket that stays open is never idle. An expired address answers 410 to listeners and to a connect, and cannot be registered again. The relay refuses to start with a `chunkBytes` or an ack interval larger than `windowBytes`.
+The stall timeout, minimum drain and lifetime cap are relay settings, not reported in `ready`. The relay ends a stream with `cancel`, aborts the response and frees the slot when:
 
-The stall timeout, the minimum drain and the lifetime cap are relay settings and are not reported in `ready`. A stream is stalled when bytes wait to drain to the listener and the listener drained fewer than the minimum drain over one stall window, or all that was left if that is less. A stream is idle when nothing waits for the listener and the app sent no frame for it for one stall timeout. That includes a response with no body that the app never ends with `end`. A stream is also ended once it is older than the lifetime cap, however fast it drains. In each case the relay sends `cancel`, aborts the response and frees the slot. The app needs no special handling: a stream it still wants must keep sending frames.
+- bytes wait for the listener and it drained fewer than the minimum drain (or all that was left) over one stall window (stalled);
+- nothing waits for the listener and the app sent no frame for the stream for one stall timeout, including a bodyless response it never ends with `end` (idle);
+- the stream is older than the lifetime cap, however fast it drains (lifetime).
+
+A stream the app still wants must keep sending frames.
 
 ## Stream lifecycle
 
-For one id:
-
-1. Open. The relay sends `req`.
-2. Headed. The app sends `res`. It sends it once.
-3. Body. The app sends binary frames, and the relay sends `ack` frames as bytes drain.
-4. Ended. The stream ends on the first of: the app sends `end`; the relay sends `cancel`; either side sends `err` with the `id`; the socket closes.
-
-The app may send `end` only after `res`. After a stream ends, the app sends nothing more for it. A frame from the app for an id that is not open, and was not cancelled, gets `err` with `unknown_id`.
+For one id: the relay sends `req`, the app sends `res` once, then binary frames while the relay sends `ack` frames as bytes drain. The stream ends on the first of: the app sends `end`, the relay sends `cancel`, either side sends `err` with the `id`, or the socket closes. The app may send `end` only after `res` and sends nothing more once a stream ends. A frame from the app for an id that is not open, and was not cancelled, gets `err` `unknown_id`.
 
 ## Flow control
 
 Workers WebSockets give no backpressure signal, so the protocol carries its own.
 
-- The app may have at most `windowBytes` sent and unacknowledged on each stream. Unacknowledged is the sum of its binary payload sizes minus the sum of its `ack.bytes`.
-- Before a binary frame that would pass `windowBytes`, the app waits for an `ack`.
-- The relay sends `ack` as bytes drain to the listener. It may send one at any time. It sends one once 1 MiB has drained since the last, and also whenever fewer than `chunkBytes` of window are left by its own count (bytes received minus bytes acknowledged), so the app never waits for an `ack` the relay has no reason to send. A body shorter than 1 MiB, or the tail of a longer one, is acknowledged only when the window is that tight. Nothing is acknowledged after a stream ends.
-- The relay enforces the window with the `ack` frames it has sent. A binary frame that would take the stream past `windowBytes` unacknowledged is dropped, and the relay sends `err` `window_exceeded` with the `id` and aborts the response. An app that follows the rule is never counted over: it has seen at most the acks the relay sent, so its own count is at least the relay's.
+- The app may have at most `windowBytes` sent and unacknowledged on each stream (the sum of its binary payload sizes minus the sum of its `ack.bytes`), and waits for an `ack` before a frame that would pass it. The window is per stream.
+- The relay sends `ack` as bytes drain to the listener, once 1 MiB has drained since the last and also whenever fewer than `chunkBytes` of window are left by its own count (bytes received minus bytes acknowledged), so the app never waits for an `ack` the relay has no reason to send. A body shorter than 1 MiB, or the tail of a longer one, is acknowledged only when the window is that tight. Nothing is acknowledged after a stream ends.
+- The relay enforces the window with the acks it has sent. A binary frame that would pass `windowBytes` unacknowledged is dropped, and the relay sends `err` `window_exceeded` with the `id` and aborts the response. An app that follows the rule is never counted over, because it has seen at most the acks the relay sent.
 - Acknowledged bytes have drained, so the relay holds at most `windowBytes` of undrained payload per stream.
-- The window is per stream. Each open stream has its own.
 
-Worked example with the defaults: `windowBytes` 4194304 and `chunkBytes` 262144.
+Worked example with the defaults:
 
 | Step | Sent | Acked | Unacknowledged | App |
 |---|---|---|---|---|
@@ -296,9 +291,8 @@ The `window` fixture runs the same rule with `windowBytes` 8 and `chunkBytes` 4.
 
 ## Versioning
 
-The contract has a semantic version, stated once in [README.md](README.md) and reported in `ready` and at `GET /v1/contract`. The protocol number, `1`, changes only with a major version.
+The contract version, stated once in [README.md](README.md) with the rule for checking it, is reported in `ready` and at `GET /v1/contract`. The protocol number, `1`, changes only with a major version.
 
-- The app accepts a relay whose contract has the same major version and a minor version equal or newer than the one the app pins.
-- A minor version adds: a new optional field, a new frame type, a new error code, a new route. Peers ignore what they do not know, so a minor change is additive.
-- A major version changes meaning: removing or renaming a field or frame type, changing a field's type, changing the byte layout of a binary frame, changing the rule for flow control, or changing the meaning of a status, close code or `X-Culvert` value. A major change also changes the protocol number, and a relay that does not support the requested number answers 426.
+- A minor version adds: a new optional field, a new frame type, a new error code, a new route. Peers ignore what they do not know.
+- A major version changes meaning: removing or renaming a field or frame type, changing a field's type, the byte layout of a binary frame, the flow-control rule, or the meaning of a status, close code or `X-Culvert` value. It also changes the protocol number, and a relay that does not support the requested number answers 426.
 - Any change to a frame or to a route MinusPod calls bumps the contract version.

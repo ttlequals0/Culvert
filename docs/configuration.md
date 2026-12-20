@@ -11,8 +11,6 @@ How to set and change the relay's behavior. The full list of names, defaults and
 - [Provisional limits](#provisional-limits)
 - [Per-instance overrides](#per-instance-overrides)
 - [Moving to a paid plan](#moving-to-a-paid-plan)
-- [Logging settings](#logging-settings)
-- [Local settings](#local-settings)
 
 ## Where settings live
 
@@ -43,10 +41,4 @@ An override replaces the Worker default for one instance. The call replaces all 
 
 A paid plan needs no code or URL change. Raise the `CAP_*` vars to match the new caps, because they only drive the [webhook notices](operations.md#webhooks). Raise `DAILY_*` if you want higher per-instance limits.
 
-## Logging settings
-
-`wrangler.toml` keeps app log lines on and invocation logs and traces off, because invocation logs store headers and client addresses. Keep `invocation_logs = false` and `enabled = false` under `[observability.traces]`. See [operations](operations.md#logs).
-
-## Local settings
-
-`.dev.vars` (from `.dev.vars.example`, not committed) holds placeholder secrets and `ENVIRONMENT=development`. Leave `ADMIN_TOKEN` out to keep the admin routes off. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Log and local settings are in [operations.md](operations.md#logs) and [CONTRIBUTING.md](CONTRIBUTING.md#local-worker).

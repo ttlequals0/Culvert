@@ -112,49 +112,27 @@ The form is `.github/ISSUE_TEMPLATE/takedown-request.yml`. It asks for one addre
 
 A token that was never registered is still banned, and gets 429 when it first connects.
 
-### By hash
+### By hash or network
+
+All take `{"reason": "..."}` (default `takedown`) and answer `kind`, `hash`, `banned` and `notified`. `DELETE` lifts a ban and answers 404 `not_found` when there was none. Examples use `-H "Authorization: Bearer $ADMIN_TOKEN"` and `-H "Content-Type: application/json"`.
+
+| Action | Route |
+|---|---|
+| Ban or unban a token hash | `POST` or `DELETE /admin/v1/bans/tokens/<token-hash>` |
+| Ban or unban a network hash | `POST` or `DELETE /admin/v1/bans/networks/<network-hash>` |
+| Ban the network an instance last connected from | `POST /admin/v1/bans/networks/from-instance/<token-hash>` |
+| List the newest 200 bans | `GET /admin/v1/bans`, with `kind`, `hash`, `reason` and `bannedDay` |
 
 ```bash
 curl -s -X POST https://relay.example.com/admin/v1/bans/tokens/<token-hash> \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
   -d '{"reason": "abuse"}'
-curl -s -X DELETE https://relay.example.com/admin/v1/bans/tokens/<token-hash> \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
-curl -s -H "Authorization: Bearer $ADMIN_TOKEN" https://relay.example.com/admin/v1/bans
 ```
 
-- `reason` defaults to `takedown`. Unbanning with no such ban answers 404 `not_found`.
-- The list shows the newest 200 bans with `kind`, `hash`, `reason` and `bannedDay`.
-
-### A network
-
-Use this for a source that keeps registering instances. A network hash is the salted hash of the address an instance connected from, an IPv6 address cut to its /48.
-
-```bash
-curl -s -X POST https://relay.example.com/admin/v1/bans/networks/<network-hash> \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
-  -d '{"reason": "bulk registration"}'
-curl -s -X DELETE https://relay.example.com/admin/v1/bans/networks/<network-hash> \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
-```
-
-- It refuses new connects from that network and closes the sockets of up to 500 registered instances whose last connect came from it.
-- No route returns a network hash except `GET /admin/v1/bans` and the answer of the route below.
-- It needs `IP_HASH_SECRET`. Rotating that secret voids existing network bans ([below](#rotating-secrets)).
-
-### The network of an instance
-
-Use this when one instance is the problem. The relay reads the network it last connected from, so you never handle the hash.
-
-```bash
-curl -s -X POST https://relay.example.com/admin/v1/bans/networks/from-instance/<token-hash> \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
-  -d '{"reason": "bulk registration"}'
-```
-
-- The answer is a [network ban](glossary.md#network-ban): `kind` (`ip`), `hash`, `banned`, `notified`. Keep `hash` to lift it with `DELETE /admin/v1/bans/networks/<network-hash>`.
-- 404 `not_found` for an unknown or expired token hash. 409 `no_network_recorded` when the instance has none on record (it connected in development, or without a usable `IP_HASH_SECRET`), and nothing is banned. 422 `invalid_reason`, 401 for a bad token.
-- The ban covers every instance whose last connect came from that network, up to 500 sockets.
+- A network hash is the salted hash of the address an instance connected from, an IPv6 address cut to its /48. A [network ban](glossary.md#network-ban) refuses new connects from it and closes the sockets of up to 500 registered instances whose last connect came from it. It needs `IP_HASH_SECRET`, and rotating that secret voids existing network bans ([below](#rotating-secrets)).
+- Only `GET /admin/v1/bans` and the from-instance answer return a network hash, so the from-instance route lets you stop one instance's whole network without handling it. Keep its `hash` to lift the ban.
+- From-instance errors: 404 `not_found` for an unknown or expired token hash, and 409 `no_network_recorded` when the instance has none on record (it connected in development, or without a usable `IP_HASH_SECRET`), in which case nothing is banned and the instance can be banned by token hash.
+- Other errors on every ban route: 422 `invalid_reason`, and 401 for a bad token.
 
 ## Webhooks
 

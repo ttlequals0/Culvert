@@ -16,7 +16,6 @@ How a request reaches a MinusPod [instance](glossary.md#instance), and how the r
 - [Bans](#bans)
 - [Expiry](#expiry)
 - [The alarm](#the-alarm)
-- [Failures a listener sees](#failures-a-listener-sees)
 - [Stored data](#stored-data)
 
 ## Request path
@@ -38,7 +37,7 @@ Podcast app --HTTPS--> Worker (router) --> Durable Object (one per instance)
 - D1 is the registry for the admin API and the Worker's lookup for listener requests. It holds a second copy of each secret hash and tombstone.
 - The Worker rejects a path that is not a shape MinusPod's feed routes serve, and any method but GET and HEAD, before any lookup. `/v1/connect` skips the D1 lookup: an unseen token still reaches its Durable Object to register, guarded by the registration limit.
 - In production a plain `http` request is answered 308 to the `https` address before anything else. `ALLOW_HTTP` lets a local run of the production settings skip this.
-- The relay forwards `Range`, `If-Range`, `If-None-Match`, `If-Modified-Since`, `User-Agent`, `Accept`, `Accept-Encoding` and the listener's IP to the app. It returns the allowlisted origin headers listed in [protocol.md](../contract/protocol.md#res) and adds `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox` to every listener response. It never parses RSS and never interprets ranges.
+- The relay forwards a fixed set of request headers and the listener's IP to the app, and returns only allowlisted origin headers ([protocol.md](../contract/protocol.md#req)). It never parses RSS and never interprets ranges. [Security](security.md#hardening) lists the headers it adds.
 - Every answer the relay builds carries `Cache-Control: no-store`. A relayed response keeps the origin's value, and the relay never calls the Workers Cache API. The zone needs a Cache Rule that bypasses cache for the hostname ([installation](installation.md#3-set-up-the-zone)).
 
 ## Identity
@@ -84,18 +83,17 @@ The relay issues nothing. The first authenticated connect for an unseen token st
 
 At registration, rotation and tombstoning the object also writes the hash or tombstone to D1, one write per event.
 
-- An object that wakes with empty storage checks D1 before it accepts a first registration. If D1 has a record, the presented secret must match it.
-- The object checks its D1 row on every connect and on the daily alarm, and writes the row back if missing, so a D1 restore heals itself. A missing row means 404 for that instance's listeners until it is back.
-- Either store can be lost without opening a takeover window, because only hashes are in both.
-- The object's storage wins for the secret hash and the registration day. A tombstone in either store wins over its absence in the other. D1 wins for bans and limit overrides, which an operator sets there, so the object adopts them at each connect and daily check.
-- A D1 failure during the connect-time check does not refuse an instance whose object has its storage, and the daily check moves up to `ALARM_RETRY_S`. A first registration, with empty storage, needs D1 and fails without it.
-- An object whose storage and D1 row are both gone registers the next connect as new. Only a tombstone survives such a loss, and only while one store holds it.
+- An object that wakes with empty storage checks D1 before accepting a first registration. If D1 has a record, the presented secret must match it.
+- The object checks its D1 row on every connect and on the daily alarm and writes it back if missing, so a D1 restore heals itself. A missing row means 404 for that instance's listeners until it is back.
+- Either store can be lost without a takeover window, because only hashes are in both. Which one wins per field is in [security.md](security.md#stores-and-which-one-wins). The object adopts bans and overrides from D1 at each connect and daily check.
+- A D1 failure during the connect-time check does not refuse an instance whose object has its storage, and the check retries after `ALARM_RETRY_S`. A first registration, with empty storage, needs D1 and fails without it.
+- An object whose storage and D1 row are both gone registers the next connect as new. Only a tombstone survives such a loss.
 
 ## Wake and sleep
 
 A connected, idle instance costs nothing while its Durable Object [hibernates](glossary.md#hibernation).
 
-- Keepalive is the WebSocket control-frame ping from the app. The runtime answers it without waking the object. There is no text ping, and the relay sends no pings. Checked on local workerd only: after 15 idle seconds pings were answered in about 1 ms and neither the constructor nor `webSocketMessage` ran, while an ordinary frame did [wake](glossary.md#wake) the object.
+- Keepalive is the WebSocket control-frame ping from the app. The runtime answers it without waking the object. There is no text ping, and the relay sends no pings. An ordinary frame does [wake](glossary.md#wake) the object ([status.md](status.md#checked-on-local-workerd-only)).
 - A redeploy or an evicted object ends the socket with no close frame. The app sees an abnormal close with no code and reconnects with backoff, as for 1001, which the relay cannot send.
 - The app reconnects with exponential backoff and jitter.
 
@@ -119,13 +117,13 @@ A [stream](glossary.md#stream) is one listener request. The Durable Object reads
 
 ## Limits
 
-Free-plan caps fail for the whole account at once, so per-instance limits exist from the first release. Defaults are in [environment-variables.md](environment-variables.md).
+Defaults are in [environment-variables.md](environment-variables.md).
 
 - Concurrent streams per instance (`MAX_STREAMS`). A listener over it gets 429 with `Retry-After: 5`.
 - Daily requests and bytes per instance, with per-instance overrides. Over a limit a listener or a connect gets 429 `limited` with `Retry-After` set to the seconds to the next UTC midnight. A live socket closes with 4002: at once when bytes pass the limit (a stream can be cut), and once its last stream ends when requests pass it.
 - Registrations per network per day.
 - The [kill switch](glossary.md#kill-switch): while the `KILL_SWITCH` var or the runtime flag is on, the Worker answers every listener request and connect with 429 and wakes no object. It is checked first, so an unknown or tombstoned token gets 429 too. `Retry-After` is `KILL_SWITCH_RETRY_S`. Open sockets stay open, because a Worker cannot enumerate Durable Objects, and their requests are refused at the Worker. The runtime flag is a row in `relay_settings` that the Worker reads in the same statement as the token lookup.
-- Counters live in the object, reset at the UTC day boundary and are saved once per finished stream. An object evicted mid-stream loses that stream's counts, and a frame in flight can pass the byte limit by one chunk. Limits are best effort: an address is free to regenerate, with the network hash as the backstop.
+- Counters live in the object, reset at UTC midnight and are saved once per finished stream. Limits are best effort ([limitations.md](limitations.md#scope)).
 
 ## Bans
 
@@ -154,17 +152,8 @@ A Durable Object has one [alarm](glossary.md#alarm) slot, shared by four jobs. I
 
 Jobs run in the order flush, check, expire, purge, so an expiring instance writes its usage first. A job that throws is retried after `ALARM_RETRY_S` and the others still run. The handler never lets an exception out, because the platform retries an uncaught one only six times. A connect, a socket closing, a finished stream and an operator's refresh all update the due times.
 
-Estimated cost, not measured on a deployed relay:
-
-- Every alarm counts as a Durable Object request and wakes a hibernated object: one check per registered instance per day until it expires, connected or not.
-- A check reads two D1 rows (`instances` and `bans`) and writes one when the last-connected day or network changed. A flush is one batch per instance with traffic.
-- Each schedule change, counter save and `setAlarm` is a row in the object's storage.
-- A separate hourly Worker cron runs two `DELETE` statements, and a few aggregate reads when a webhook URL is set.
-
-## Failures a listener sees
-
-The full table with `X-Culvert` values is in [protocol.md](../contract/protocol.md#listener-responses), and causes and fixes are in [troubleshooting.md](troubleshooting.md). A relay with the instance offline always answers 503, because it keeps no feed copy. A socket that drops mid-stream aborts the response and the podcast app resumes with `Range`.
+Estimated cost, not measured on a deployed relay: every alarm counts as a Durable Object request and wakes a hibernated object, so a registered instance costs one check a day until it expires, connected or not. A check reads two D1 rows and writes one only when the last-connected day or network changed. Each schedule change, counter save and `setAlarm` is a row in the object's storage. The separate hourly Worker cron runs two `DELETE` statements, plus a few aggregate reads when a webhook URL is set.
 
 ## Stored data
 
-What is stored and for how long is in [privacy.md](privacy.md). Which store wins is under [two copies](#two-copies-and-who-wins). Each Durable Object also keeps its counters, schedule and last-connected time in its own storage. D1 has five tables: `instances` (read by the Worker on every listener request, with the kill switch row), `usage`, `bans`, `relay_counters` and `relay_settings`. The Worker's one D1 query per listener request is a primary-key lookup plus the kill switch row, and no request writes to D1. Usage flushes on the hourly alarm and identity events write once each.
+[privacy.md](privacy.md) lists what is stored and for how long, and [security.md](security.md#stores-and-which-one-wins) which store wins. Each object also keeps its counters, schedule and last-connected time. D1 has five tables: `instances` (read on every listener request, with the kill switch row), `usage`, `bans`, `relay_counters` and `relay_settings`. A listener request makes one primary-key D1 read and no write. Usage flushes on the hourly alarm, and identity events write once each. The statuses a listener sees are in [protocol.md](../contract/protocol.md#listener-responses), and their causes in [troubleshooting.md](troubleshooting.md).

@@ -33,19 +33,7 @@ The contract has its own version, separate from the server version ([releasing.m
 
 Routes under `/admin/v1`, with `Authorization: Bearer <ADMIN_TOKEN>`. The Worker checks the token before importing FastAPI. With no usable `ADMIN_TOKEN` (under 32 characters, or none) every path answers 404 as if absent. A wrong or missing token is 401 with `WWW-Authenticate: Bearer`. A body that fails validation is 422 `invalid_request` and never echoes the input. Errors are `{"error": "<code>"}` with `Cache-Control: no-store`.
 
-| Route | Purpose |
-|---|---|
-| `GET /admin/v1/limits` | Worker defaults and the kill switch |
-| `PUT /admin/v1/limits/kill-switch` | Set or clear the runtime kill switch |
-| `GET /admin/v1/instances/{token_hash}` | One instance: overrides, effective limits, today's usage |
-| `PUT /admin/v1/instances/{token_hash}/limits` | Replace per-instance overrides |
-| `GET /admin/v1/bans` | The newest 200 bans |
-| `POST /admin/v1/bans/from-url` | Ban the instance behind a reported feed address |
-| `POST`, `DELETE /admin/v1/bans/tokens/{token_hash}` | Ban or unban a token hash |
-| `POST`, `DELETE /admin/v1/bans/networks/{ip_hash}` | Ban or unban a network hash |
-| `POST /admin/v1/bans/networks/from-instance/{token_hash}` | Ban the network an instance last connected from |
-| `GET /admin/v1/health` | Instances seen today and error counts |
-| `GET /admin/v1/metrics` | Totals against the caps, busiest instances |
+Routes: `limits` and `limits/kill-switch`, `instances/{token_hash}` and its `limits`, `bans` (list, `from-url`, `tokens/{token_hash}`, `networks/{ip_hash}` and `networks/from-instance/{token_hash}`), `health` and `metrics`. Each is described in [admin-openapi.json](../contract/admin-openapi.json).
 
 Calls and examples are in [operations.md](operations.md). `contract/admin-openapi.json` is generated from the FastAPI app by `uv run python scripts/generate_openapi.py` and never edited by hand. `--check` fails when it is out of date, and CI runs it. No MinusPod release calls the admin routes, so changing them does not change the contract version.
 

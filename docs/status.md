@@ -18,22 +18,15 @@ Nothing is deployed. Nothing has run against Cloudflare. Every check below ran o
 
 ## Built
 
-| Area | What exists | Where |
-|---|---|---|
-| Contract | Frame specification, HTTP routes, fixtures, version 0.1.0 | `contract/` |
-| Worker and routing | Path and method checks, `/v1/health`, `/v1/contract`, the 308 to https in production, and the D1 lookup with no [Durable Object](glossary.md#durable-object) woken: 404 for no row, 410 for a [tombstone](glossary.md#tombstone), 429 for a ban or the [kill switch](glossary.md#kill-switch), 503 when D1 fails | `backend/entry.py`, `backend/app/api/` |
-| Durable Object | [Hibernation](glossary.md#hibernation) WebSocket, first-wins registration, secret check, one socket per instance, replace with 4001, close 1011 when accepting fails | `backend/app/core/relay_object.py`, `registry.py` |
-| Streaming | GET and HEAD, ranges and conditional requests, multiplexing, stream cap, flow-control window with enforcement, `ack`, `cancel`, stall, idle and lifetime ends, failure mapping with `X-Culvert` | `backend/app/core/` |
-| Socket limits | Text frame cap, wasted-frame cap and [rotation](glossary.md#rotation) cap per socket, all closing or answering as specified | `backend/app/core/relay_object.py` |
-| Secret rotation | `rotate` writes D1 first and the object last, `rotate_failed` on a failure | `backend/app/core/registry.py` |
-| Limits | Daily requests and bytes per instance with overrides, registration limit per network, kill switch (var and runtime flag), [close code](glossary.md#close-codes) 4002 | `backend/app/services/limits.py` |
-| Expiry and repair | Idle expiry with a tombstone (4004), optional tombstone purge, D1 and object repair each other on connect and daily | `backend/app/core/registry.py`, `scheduler.py` |
-| Usage | Hourly flush to D1 only when there was traffic, error counts by class | `backend/app/core/counters.py`, `usage.py` |
-| Admin API | Limits, bans by token hash, network hash, feed address or the network an instance last connected from, instance view, health, metrics | `backend/app/api/admin/`, `backend/app/services/admin.py` |
-| Webhooks | Four events and a suppression notice, signed, capped per hour, on an hourly cron | `backend/app/services/notifications.py`, `maintenance.py` |
-| Logs | Fixed five-field lines, invocation logs and traces off in config, guard tests | `backend/app/utils/log.py`, `wrangler.toml` |
-| Deploy tooling | `deploy` job in the `production` environment, version record, health check, rollback script, lock comparison, zone setup | `.github/workflows/main.yml`, `scripts/` |
-| Takedown form | Public issue form that matches the ban-from-address route | `.github/ISSUE_TEMPLATE/takedown-request.yml` |
+The relay is built through the operations layer. Each item is in code and covered by tests, in `backend/`, `contract/`, `scripts/` and `.github/`:
+
+- The contract: frame specification, HTTP routes, fixtures, version 0.1.0.
+- The Worker: path and method checks, `/v1/health`, `/v1/contract`, the 308 to https in production, and the D1 lookup that wakes no Durable Object for a 404, 410, 429 (ban or kill switch) or 503 (D1 failure).
+- The Durable Object: Hibernation WebSocket, first-wins registration, secret check, one socket per instance (4001), close 1011 when accepting fails, rotation (D1 first), idle expiry with a tombstone (4004), optional purge, and D1 and object repair on connect and daily.
+- Streaming: GET and HEAD, ranges and conditional requests, multiplexing, the stream cap, window enforcement, `ack`, `cancel`, the stall, idle and lifetime ends, the text frame, wasted frame and rotation caps, and failure mapping with `X-Culvert`.
+- Limits: daily requests and bytes with per-instance overrides, the registration limit, the kill switch (var and runtime flag), close code 4002.
+- Operations: the hourly usage flush, the admin API (limits, bans by token hash, network hash, feed address or an instance's network, instance view, health, metrics), four signed webhook events and a suppression notice, and fixed five-field logs with guard tests.
+- Deploy tooling: the `deploy` job in the `production` environment, version record, health check, rollback script, lock comparison, zone setup and the takedown form.
 
 Not on `main`:
 
@@ -46,17 +39,12 @@ The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identi
 
 ## Checked on local workerd only
 
-- A GET and HEAD, ranges, conditional requests and a 16 MiB body relayed byte for byte through a stand-in instance. The 100 MB check of C-1.4 has not been run.
-- The stream cap, window enforcement, a slow [listener](glossary.md#listener), stalled listeners, `cancel`, reconnect during a stream, rotation, malformed frames and a takeover.
-- Keepalive: after 15 seconds idle, control-frame pings were answered in about 1 ms and neither the constructor nor `webSocketMessage` ran. An ordinary frame after the same idle time did wake the object.
-- A Worker stopped mid-stream gave the client close code 1006 and no close frame.
-- A Python Durable Object's `alarm` handler runs, `setAlarm` takes milliseconds since the epoch, and an alarm set seconds ahead fires on time. Idle expiry, the daily check and the usage flush ran this way with short intervals.
-- A Worker can call a Durable Object by name with `stub.fetch(Request)`. `stub.fetch(url, init)` raises `TypeError` in Python.
-- A route or dependency declared with plain `def` on the FastAPI ASGI adapter fails with "can't start new thread", so every admin route and dependency is `async def`.
-- Limits, bans through the admin API, expiry, self-heal, the signed webhook, an unconfigured production relay and the kill switch.
-- The 503 for a D1 error ran in the smoke test, with the `instances` table renamed away, and in the tests with a failing database fake. The ban of an instance's network ran in the smoke test (the 4002 close, the refused connect, the lift and the 404 for an unknown instance). The 409 for an instance with no network ran in the tests only.
-- The stall watcher's timer fires while a slow listener's response is open.
-- The hourly handler runs under `pywrangler dev --test-scheduled`.
+- GET, HEAD, ranges, conditional requests and a 16 MiB body relayed byte for byte through a stand-in instance. The 100 MB check of C-1.4 has not been run.
+- The stream cap, window enforcement, slow and stalled listeners, `cancel`, reconnect during a stream, rotation, malformed frames, a takeover, limits, bans, expiry, self-heal, the signed webhook, an unconfigured production relay and the kill switch.
+- Keepalive: after 15 seconds idle, control-frame pings were answered in about 1 ms and neither the constructor nor `webSocketMessage` ran, while an ordinary frame woke the object. A Worker stopped mid-stream gave the client close code 1006 and no close frame.
+- Alarms: a Python Durable Object's `alarm` handler runs, `setAlarm` takes milliseconds since the epoch, and an alarm set seconds ahead fires on time. The hourly handler runs under `pywrangler dev --test-scheduled`. The stall watcher's timer fires while a slow listener's response is open.
+- Runtime quirks: `stub.fetch(url, init)` raises `TypeError` in Python, so the refresh push uses `stub.fetch(Request)`, and a plain `def` route on the FastAPI ASGI adapter fails with "can't start new thread", so every admin route is `async def`.
+- The 503 for a D1 error ran in the smoke test (with `instances` renamed away) and in the tests. The network ban of an instance ran in the smoke test, and its 409 in the tests only.
 
 ## Not verified on the deployed runtime
 
