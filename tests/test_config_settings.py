@@ -33,6 +33,8 @@ def test_vars_override_limits_and_retention() -> None:
         "ACK_EVERY_BYTES": "2048",
         "RESPONSE_HEAD_TIMEOUT_S": 3,
         "STALL_TIMEOUT_S": "9",
+        "MIN_DRAIN_BYTES": "512",
+        "STREAM_MAX_SECONDS": "7200",
         "IDLE_EXPIRY_DAYS": "30",
         "USAGE_RETENTION_DAYS": "7",
         "TOMBSTONE_RETENTION_DAYS": "365",
@@ -46,6 +48,8 @@ def test_vars_override_limits_and_retention() -> None:
     assert settings.limits.ack_every_bytes == 2048
     assert settings.limits.response_head_timeout_s == 3
     assert settings.limits.stall_timeout_s == 9
+    assert settings.limits.min_drain_bytes == 512
+    assert settings.limits.stream_max_seconds == 7200
     assert settings.retention.idle_expiry_days == 30
     assert settings.retention.usage_retention_days == 7
     assert settings.retention.tombstone_retention_days == 365

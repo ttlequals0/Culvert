@@ -356,7 +356,7 @@ class Relay(DurableObject):  # type: ignore[misc]
             if isinstance(outcome, failures.Answer):
                 return reply(outcome)
             status, headers, readable = outcome
-            if readable is not None and self.pending.is_live(item):
+            if self.pending.is_live(item):
                 item.watch = asyncio.ensure_future(self.watch(item))
             return Response(readable, status=status, headers=failures.listener_headers(headers))
         except Exception:
@@ -374,7 +374,7 @@ class Relay(DurableObject):  # type: ignore[misc]
             log_event("listener", 500, 0, type(exc).__name__)
 
     async def watch(self, item: Pending) -> None:
-        """End the stream when its listener drains nothing for the stall timeout."""
+        """End the stream when its listener stalls, its app goes idle or it outlives the lifetime cap."""
         while (delay := self.core.stall_delay(item.epoch, item.id)) is not None:
             if delay > 0:
                 await asyncio.sleep(delay)

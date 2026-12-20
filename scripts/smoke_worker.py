@@ -183,17 +183,18 @@ async def check_stream_cap(port: int, stand_in: StandIn) -> None:
     expect("ninth stream retry-after", headers.get("retry-after"), "5")
     expect_secured("429", headers)
     expect("no req frame for the refused stream", len(stand_in.requests), seen)
-    await asyncio.sleep(STALL_TIMEOUT_S + 1)  # streams the app has not answered are not stalled
-    expect(
-        "idle streams were not cancelled",
-        stand_in.cancelled & {r["id"] for r in stand_in.requests[-MAX_STREAMS - 1 :]},
-        set(),
-    )
+    held_ids = {r["id"] for r in stand_in.requests[-MAX_STREAMS:]}
+
+    async def all_cancelled() -> bool:
+        return held_ids <= stand_in.cancelled
+
+    await eventually("cancel for every idle stream", all_cancelled, 4 * STALL_TIMEOUT_S + 10)
+    for reply_ in await asyncio.gather(*held, return_exceptions=True):
+        if not isinstance(reply_, Exception):
+            raise Failed("a stream the app left idle ended cleanly instead of being aborted")
     stand_in.release.set()
-    for reply_ in await asyncio.gather(*held):
-        expect("held stream", (reply_[0], reply_[2]), (200, b"held"))
     status, _, body = await request(port, "GET", listener("/feed"))
-    expect("stream after one ended", (status, body), (200, b"<rss></rss>"))
+    expect("stream after the idle streams ended", (status, body), (200, b"<rss></rss>"))
 
 
 async def check_reconnect_during_stream(

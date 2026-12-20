@@ -149,7 +149,7 @@ class Opened:
 ERROR_CLASSES = (
     frozenset(code.value for code in ErrorCode)
     | frozenset(marker.value for marker in XCulvert)
-    | {"socket_closed", "stalled"}
+    | {"socket_closed", "stalled", "lifetime", "idle"}
 )
 
 
@@ -350,6 +350,8 @@ class RelayCore:
             self._count_error(failures.error_class(refusal), now)
             return refusal
         stream = self._streams.open(method)
+        stream.opened_at = self._clock()
+        stream.app_at = stream.opened_at
         self._counters.request(now)
         self._counters.streams_changed(len(self._streams), now)
         self._dirty = True
@@ -439,8 +441,10 @@ class RelayCore:
         if stream.unacked + payload > self.settings.limits.window_bytes:
             return self._within_budget(self._end_with_err(stream, ErrorCode.WINDOW_EXCEEDED))
         stream.state = StreamState.BODY
+        stream.app_at = self._clock()
         if stream.received == stream.drained:
-            stream.progress_at = self._clock()
+            stream.window_at = self._clock()
+            stream.window_drained = stream.drained
         stream.received += payload
         now = self._wall()
         self._counters.add_bytes(payload, now)
@@ -462,7 +466,6 @@ class RelayCore:
         if stream is None:
             return []
         stream.drained += nbytes
-        stream.progress_at = self._clock()
         limits = self.settings.limits
         report = stream.unreported
         app_may_block = stream.unacked + limits.chunk_bytes > limits.window_bytes
@@ -472,25 +475,64 @@ class RelayCore:
         return [SendText(frames.ack(stream_id, report))]
 
     def stall_delay(self, epoch: int, stream_id: int) -> float | None:
-        """Seconds until the stream counts as stalled, 0.0 once it does, None when it is gone."""
+        """Seconds until the stream is stalled or too old, 0.0 once it is, None when it is gone."""
         stream = self._streams.get(stream_id) if self.is_current(epoch) else None
         if stream is None:
             return None
+        delays = (
+            self._window_delay(stream),
+            self._lifetime_delay(stream),
+            self._idle_delay(stream),
+        )
+        return min(delays)
+
+    def _idle_delay(self, stream: Stream) -> float:
+        """Seconds until an app that sent nothing, with nothing waiting for the listener, is idle."""
         limit = float(self.settings.limits.stall_timeout_s)
+        if stream.state is StreamState.OPEN or stream.received != stream.drained:
+            return (
+                limit  # before `res` the head timeout rules; with bytes waiting the listener does
+            )
+        return max(0.0, limit - (self._clock() - stream.app_at))
+
+    def _lifetime_delay(self, stream: Stream) -> float:
+        age = self._clock() - stream.opened_at
+        return max(0.0, float(self.settings.limits.stream_max_seconds) - age)
+
+    def _window_delay(self, stream: Stream) -> float:
+        """Seconds until the window ends with too little drained. Rolls the window when it is met."""
+        limits = self.settings.limits
+        limit = float(limits.stall_timeout_s)
         if stream.received == stream.drained:
             return limit  # nothing waits on the listener, so the app is the idle side
-        return max(0.0, limit - (self._clock() - stream.progress_at))
+        left = limit - (self._clock() - stream.window_at)
+        if left > 0:
+            return left
+        # 32 kbit/s audio drains about 240 KiB a minute, far above the default minimum.
+        if stream.drained - stream.window_drained >= min(
+            limits.min_drain_bytes, stream.received - stream.window_drained
+        ):
+            stream.window_at = self._clock()
+            stream.window_drained = stream.drained
+            return limit
+        return 0.0
 
     @settled
     def on_stalled(self, epoch: int, stream_id: int) -> list[Action]:
-        """The listener drained nothing for the stall timeout: cancel the stream and abort it."""
+        """The listener stalled, the app went idle or the stream is too old: end it."""
         stream = self._streams.get(stream_id)
         if stream is None or self.stall_delay(epoch, stream_id) != 0.0:
             return []
+        if self._lifetime_delay(stream) == 0.0:
+            error = "lifetime"
+        elif self._idle_delay(stream) == 0.0:
+            error = "idle"
+        else:
+            error = "stalled"
         self._close(stream_id, cancelled=True)
         return [
             SendText(frames.cancel(stream_id)),
-            Abort(stream_id, stream.status, stream.received, "stalled"),
+            Abort(stream_id, stream.status, stream.received, error),
         ]
 
     @settled
@@ -652,6 +694,7 @@ class RelayCore:
             ]
         stream.state = StreamState.HEADED
         stream.status = status
+        stream.app_at = self._clock()
         head = frames.response_head(status, headers)
         body = stream.method != "HEAD" and status not in NO_BODY_STATUSES
         return [Head(stream_id, head.status, head.headers, body)]
