@@ -180,7 +180,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     if args.base_url:
         try:
             parts = urlsplit(args.base_url.rstrip("/"))
-            parts.port
+            _ = parts.port
         except ValueError:
             parser.error("the base URL is not valid")
         if parts.scheme not in ("http", "https") or not parts.hostname:
