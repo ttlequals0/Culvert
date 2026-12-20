@@ -58,6 +58,7 @@ def document() -> str:
             responses = operation["responses"]
             for status, response in EVERY_ROUTE.items():
                 responses[status] = response
+            responses["200"]["headers"] = {"Cache-Control": NO_STORE}
             responses["401"]["description"] = "A missing or wrong bearer token (`unauthorized`)."
             responses["401"]["headers"] = {
                 "WWW-Authenticate": {"description": "`Bearer`.", "schema": {"type": "string"}},

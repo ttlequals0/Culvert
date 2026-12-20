@@ -26,12 +26,12 @@ The relay is built through the operations layer. Each item is in code and covere
 - Streaming: GET and HEAD, ranges and conditional requests, multiplexing, the stream cap, window enforcement, `ack`, `cancel`, the stall, idle and lifetime ends, the text frame, wasted frame and rotation caps, and failure mapping with `X-Culvert`.
 - Limits: daily requests and bytes with per-instance overrides, the registration limit, the kill switch (var and runtime flag), close code 4002.
 - Operations: the hourly usage flush, the admin API (limits, bans by token hash, network hash, feed address or an instance's network, instance view, health, metrics), four signed webhook events and a suppression notice, and fixed five-field logs with guard tests.
-- Deploy tooling: the `deploy` job in the `production` environment, version record, health check, rollback script, lock comparison, zone setup and the takedown form.
+- Deploy tooling: the `deploy` job in the `production` environment (on a push to `main` or by hand), version record, health check, rollback script, lock comparison, zone setup, the load script and the takedown form.
+- A test pins the privacy settings in `wrangler.toml`: invocation logs and traces off, no logpush and no tail consumers.
 
-Not on `main`:
+Not built:
 
-- `scripts/load_instance.py` (C-2.1) and the load test (phase 2). <!-- depends on feat/plan-gaps -->
-- A manual `workflow_dispatch` trigger for the deploy job. Today it deploys only on a push to `main` while `CULVERT_DEPLOY_ENABLED` is `true`. <!-- depends on feat/plan-gaps -->
+- The load test itself (phase 2). Its script, `scripts/load_instance.py` (C-2.1), is written.
 - Any MinusPod client work. It lives in the MinusPod repository, and its macOS pieces (M-7.8 to M-7.12) are written and have never been compiled or run.
 - A daily D1 export, which is optional.
 
@@ -39,7 +39,7 @@ The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identi
 
 ## Checked on local workerd only
 
-- GET, HEAD, ranges, conditional requests and a 16 MiB body relayed byte for byte through a stand-in instance. The 100 MB check of C-1.4 has not been run.
+- GET, HEAD, ranges, conditional requests and a 16 MiB body relayed byte for byte through a stand-in instance. The 100 MiB byte-identical relay check of C-1.4 passed locally in 6.04 s.
 - The stream cap, window enforcement, slow and stalled listeners, `cancel`, reconnect during a stream, rotation, malformed frames, a takeover, limits, bans, expiry, self-heal, the signed webhook, an unconfigured production relay and the kill switch.
 - Keepalive: after 15 seconds idle, control-frame pings were answered in about 1 ms and neither the constructor nor `webSocketMessage` ran, while an ordinary frame woke the object. A Worker stopped mid-stream gave the client close code 1006 and no close frame.
 - Alarms: a Python Durable Object's `alarm` handler runs, `setAlarm` takes milliseconds since the epoch, and an alarm set seconds ahead fires on time. The hourly handler runs under `pywrangler dev --test-scheduled`. The stall watcher's timer fires while a slow listener's response is open.
@@ -60,7 +60,7 @@ The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identi
 - Alarm retry after a failure on a deployed object.
 - That invocation logs and traces are off on the deployed Worker. Only the configuration says so.
 - That the deploy job's rollback works.
-- Which token permissions create the custom domain that `routes` declares. The list is open and must be confirmed before the token is created. <!-- depends on feat/plan-gaps -->
+- That the deploy token in [installation.md](installation.md#api-tokens) is enough for the first deploy. Cloudflare's documentation lists deploying a new Worker as needing more than the Editor role.
 - On macOS, that the bundled Python trusts the relay's certificate.
 - Pocket Casts accepts feed and audio URLs at the lengths in [how it works](how-it-works.md#remote-urls).
 - No other project or trademark already uses the name Culvert.
@@ -89,7 +89,7 @@ Not measured: CPU per frame, wake latency, D1 lookup latency, one large episode 
 
 1. Create the D1 database, the `production` environment restricted to `main` with its secrets, and the repository variables ([installation.md](installation.md)).
 2. Run `scripts/zone_setup.py` with `--dry-run`, then for real, then with `--check`.
-3. Confirm the deploy token can read deployments and create the custom domain. <!-- depends on feat/plan-gaps -->
+3. Create the tokens listed in [installation.md](installation.md#api-tokens). The first deploy may need a broader token.
 4. Set `CULVERT_DEPLOY_ENABLED` to `true`, deploy, then set the Worker secrets.
 5. Check `/v1/health`, `/v1/contract` and the admin routes on the deployed hostname.
 6. Confirm in the dashboard that invocation logs and traces are off.
@@ -98,7 +98,21 @@ Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps)
 
 ## Before the load test
 
-- Write `scripts/load_instance.py`, a stand-in instance that serves fixtures and a large file through the deployed relay. <!-- depends on feat/plan-gaps -->
+- `scripts/load_instance.py` registers stand-in instances on a relay, drives listener requests at them and reports latency (p50, p95, p99 and max for time to first byte and total time, status counts and close codes). After an idle gap it sends a wake request and reports that latency apart. Flags and defaults:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `base_url` | none | Relay base URL, such as `http://127.0.0.1:8787` |
+| `--instances` | 1 | Stand-ins to register |
+| `--listeners` | 2 | Concurrent listeners per instance |
+| `--size-mib` | 1 | Audio body size in MiB, 0 for feed polls only |
+| `--duration` | 10 | Load seconds |
+| `--rate` | 2.0 | Requests per second, all listeners |
+| `--idle-seconds` | 20 | Idle time before the wake request, 0 to skip it |
+| `--i-own-this-relay` | off | Allow a non-local relay |
+| `--self-test` | off | Run against a local dev Worker |
+
+  A host other than `127.0.0.1`, `localhost` or `::1` is refused without `--i-own-this-relay`. A remote run is capped at 5 instances, the relay's default registrations per network per day. There is no unregister path, so test registrations stay until idle expiry or an operator ban. The smoke job runs the script's `--self-test`.
 - Decide what the run may spend. A load test uses the account's daily free caps, which other Workers share. State the expected consumption before running it.
 - Measure CPU per frame, wake delay after idle, D1 lookup latency, one large episode, eight streams and a slow listener.
 - Pass criteria are in [design.md](design.md#decisions). If one is not met, choose a fallback before phase 4 work builds on it.

@@ -21,14 +21,16 @@ Nothing deploys from a branch. The `deploy` job refuses to run on any ref except
 | `checks` | `scripts/run_ci_checks.sh`: ruff, black, mypy, the admin contract check and pytest |
 | `smoke` | `scripts/smoke_worker.py` against a local Worker. Also runs `uv run pywrangler sync --force` and uploads the resulting `pylock.toml` as the `worker-lock` artifact, kept 7 days. |
 | `lock` | Needs `smoke`. Syncs on a fresh runner and compares with the tested lock through `scripts/compare_lock.py`, listing each package added, removed or changed. |
-| `deploy` | Needs all three. Runs only on a push to `main` while `CULVERT_DEPLOY_ENABLED` is `true`, in the `production` environment. |
+| `deploy` | Needs all three. Runs on a push to `main` or a manual run of the workflow, only on `main` and only while `CULVERT_DEPLOY_ENABLED` is `true`, in the `production` environment. |
 
 ## The deploy job
+
+The workflow also runs by hand: Actions, the CI workflow, Run workflow, branch `main`. A run from any other branch skips `deploy`. Use it to deploy `main` when it was merged before `CULVERT_DEPLOY_ENABLED` was set.
 
 1. Download the `worker-lock` artifact, sync and compare again before touching production. A re-run after the artifact expires fails here.
 2. Record the live Worker version (`scripts/deploy_rollback.py record`). If the status cannot be read, the step fails and production is unchanged. On a first deploy, or when the live Worker is not healthy, it warns and the deploy proceeds with no rollback target.
 3. Write `D1_DATABASE_ID` into `wrangler.toml` in the job's checkout. It fails if the placeholder is still there.
-4. Apply pending [D1](glossary.md#d1) migrations: `uv run pywrangler d1 migrations apply culvert --remote --force`.
+4. Apply pending [D1](glossary.md#d1) migrations: `uv run pywrangler d1 migrations apply culvert --remote --force`. `--force` (alias `-y`) applies pending migrations without a prompt, and CI skips prompts too.
 5. Deploy with `uv run pywrangler deploy`. This also applies the [Durable Object](glossary.md#durable-object) class migrations in `wrangler.toml`.
 6. Check `/v1/health` with `scripts/check_deploy_health.py`. It polls up to 12 times, 10 seconds apart, and passes only when `status` is `ok` and `version` equals `__version__` in `backend/app/version.py`.
 7. If step 6 fails after step 5 succeeded, roll the Worker back to the recorded version and poll until it reports the recorded app version. The job still ends as failed.
@@ -51,7 +53,7 @@ The job rolls back by itself in the case above. It cannot when the Worker was no
 
 ## Deploying by hand
 
-Caution: use this only when the job cannot run. Put the real database ID in `wrangler.toml` in a local copy only and never commit it. With the Cloudflare credentials in the environment:
+Caution: use this only when the job cannot run. Put the real database ID in `wrangler.toml` in a local copy only and never commit it. With the Cloudflare credentials in the environment (`d1`, `deployments` and `rollback` go to wrangler through `npx --yes wrangler`, which fetches it from npm when run):
 
 ```bash
 uv run pywrangler d1 migrations apply culvert --remote --force

@@ -1,4 +1,4 @@
--- The rest of the `instances` columns (design section 5.4), the `usage` table and the `bans` table.
+-- The rest of the `instances` columns (see docs/how-it-works.md), the `usage` table and the `bans` table.
 -- Only hashes and counts are stored. Additive: 0001 is not edited.
 ALTER TABLE instances ADD COLUMN last_ip_hash TEXT CHECK (last_ip_hash IS NULL OR length(last_ip_hash) = 64);
 -- The network the instance registered from. Only the registration writes it, so moving later does not shrink the count.

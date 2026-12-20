@@ -16,9 +16,10 @@ As of this commit nothing is deployed. `C-` rows are checked against this reposi
 |---|---|
 | C-0.1 to C-0.4 | Done |
 | C-1.1 to C-1.3, C-1.5, C-1.7 to C-1.9 | Done in code and tests. The deploy job has never run. |
-| C-1.4 | Verified at 16 MiB through a stand-in instance. The 100 MB check has not been run. |
+| C-1.4 | Done locally: a 100 MiB file arrived byte for byte in 6.04 s. Not run on Cloudflare. |
 | C-1.6 | Open: the zone script is written and has never run against a zone, and nothing is deployed. |
-| C-2.1 to C-2.3 | Open. `scripts/load_instance.py` is not on `main`. <!-- depends on feat/plan-gaps --> |
+| C-2.1 | Done: `scripts/load_instance.py` ([status.md](status.md#before-the-load-test)) |
+| C-2.2, C-2.3 | Open until the first deployment |
 | C-4.1 to C-4.6 | Done |
 | C-6.1 to C-6.12 | Done |
 | C-8.1 to C-8.4 | Written. The privacy claims are re-checked against the code before beta. |
@@ -67,7 +68,7 @@ One episode from a test instance to a podcast app.
 | C-1.6 | Deploy to `culvert.minuspod.app` through the C-1.9 job; the deploy creates the custom domain from `routes` in `wrangler.toml`. A script adds the Cache Rule and turns on "Always Use HTTPS" | `scripts/zone_setup.py`, `wrangler.toml` | Hostname serves `/v1/health`, and a plain `http://` request is redirected |
 | C-1.7 | Smoke test against a local Worker, in CI | `scripts/smoke_worker.py` | CI runs it on every pull request |
 | C-1.8 | D1 `instances` table: migration, the write at registration, and the Worker lookup of the token hash on each listener request | `migrations/`, `backend/entry.py`, `backend/app/core/relay_object.py` | An unknown token answers 404 and a tombstoned one 410, without waking a Durable Object |
-| C-1.9 | `deploy` job on a push to main, after the checks and the Worker smoke test: deploy, check the deployed version, roll back on failure, as in AdSieve. Cloudflare token and account ID are repository secrets. | `.github/workflows/main.yml` | A merge to main deploys; a failed version check rolls back; nothing deploys from a branch |
+| C-1.9 | `deploy` job on a push to main or a manual run on main, after the checks and the Worker smoke test: deploy, check the deployed version, roll back on failure, as in AdSieve. Cloudflare token and account ID are repository secrets. | `.github/workflows/main.yml` | A merge to main deploys; a failed version check rolls back; nothing deploys from a branch |
 
 Rules that apply from this phase on: audio bytes are never turned into Python objects, and the listener path imports only the standard library.
 

@@ -7,6 +7,7 @@ First deployment of a relay on Cloudflare, step by step. To use the official rel
 ## Contents
 
 - [Requirements](#requirements)
+- [API tokens](#api-tokens)
 - [Steps](#steps)
 - [Run your own relay for MinusPod](#run-your-own-relay-for-minuspod)
 
@@ -16,11 +17,34 @@ First deployment of a relay on Cloudflare, step by step. To use the official rel
 |---|---|
 | Cloudflare account | Workers, [Durable Objects](glossary.md#durable-object) with SQLite storage, [D1](glossary.md#d1) and cron triggers. The free plan is enough to start. Its [daily caps](limitations.md#free-plan-caps) are shared with every other Worker on the account. |
 | A zone | The hostname in `wrangler.toml` must be in a zone on the account. `scripts/zone_setup.py` and the deploy job are written for a custom domain, not `workers.dev`. |
-| API token | One token for the deploy job and one for `scripts/zone_setup.py` (Zone Read, Cache Rules Edit, Zone Settings Edit). They can be the same token. <!-- depends on feat/plan-gaps --> The deploy token reads and writes Workers scripts and D1, and `routes` with `custom_domain = true` also makes the deploy create a custom domain and DNS record, which likely needs zone-level permissions. The exact list is not confirmed: confirm it against Cloudflare's documentation before creating the token. |
+| API tokens | A deploy token for the CI job, and a token for `scripts/zone_setup.py`. See [API tokens](#api-tokens). |
 | GitHub repository | The deploy job runs from a clone on GitHub. |
 | Local tools | [uv](https://docs.astral.sh/uv/) and Python 3.14. Wrangler comes from `uv run pywrangler`. Never run `npm install`. |
 
 Run every `pywrangler` command with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set in the environment, loaded from a file outside the repository. Never put them, the database ID or a secret in a tracked file.
+
+`pywrangler` passes the commands it does not define (`secret put`, `d1`, `deployments`, `rollback`) to wrangler through `npx --yes wrangler`, which fetches wrangler from npm when you run it.
+
+## API tokens
+
+The deploy token, for the CI job and for the commands in steps 1 and 5:
+
+| Permission | Scope | Why |
+|---|---|---|
+| Account > Workers Scripts > Edit | The account | Upload the Worker and its Durable Object classes |
+| Account > D1 > Edit | The account | Create the database and apply migrations |
+| Zone > Workers Routes > Edit | The relay's zone | Create the custom domain that `routes` declares |
+| Zone > Zone > Read | The relay's zone | Wrangler looks the zone up by name |
+
+Cloudflare's documentation lists deploying a Worker that does not exist yet as needing more than the Editor role, so the first deploy may need a broader token. This is unverified until the first deploy.
+
+`scripts/zone_setup.py` needs its own token. It looks the zone up by name, reads and writes the cache ruleset, and reads and writes the `always_use_https` setting:
+
+| Permission | Scope | Why |
+|---|---|---|
+| Zone > Zone > Read | The relay's zone | Zone lookup |
+| Zone > Cache Rules > Edit | The relay's zone | The `Culvert: bypass cache` rule |
+| Zone > Zone Settings > Edit | The relay's zone | Always Use HTTPS |
 
 ## Steps
 
@@ -46,7 +70,7 @@ Create a GitHub environment named `production` under Settings > Environments and
 | `CULVERT_URL` | Repository variable, optional | The relay's `https://` address with no path. Defaults to the official relay, so set it for any other. The version check and the rollback poll it. |
 | `CULVERT_DEPLOY_ENABLED` | Repository variable | `true` turns the deploy job on. Leave it unset until step 4. |
 
-The record step reads the live deployment with the deploy token, so the token must be able to read deployments.
+The record step reads the live deployment with the deploy token, so the token must be able to read deployments (unverified, as above).
 
 ### 3. Set up the zone
 
@@ -73,12 +97,13 @@ uv run python scripts/zone_setup.py <zone> relay.example.com --check
 
 ### 4. Turn the deploy on
 
-<!-- depends on feat/plan-gaps -->
-Set the secrets and the variable (`CULVERT_DEPLOY_ENABLED` to `true`), then run the workflow by hand from `main`, or push to `main`. The first deploy has no earlier Worker, so the record step warns and the job cannot roll back that deploy. How the job works is in [DEPLOYMENT.md](DEPLOYMENT.md).
+Caution: in a non-interactive run, wrangler overwrites an existing DNS record or custom domain on the relay's hostname without asking. The hostname must be unused or already Culvert's.
+
+Set the secrets and the variable (`CULVERT_DEPLOY_ENABLED` to `true`). Then push to `main`, or run the workflow by hand: Actions, the CI workflow, Run workflow, branch `main`. The by-hand run is for when `main` was merged before the variable was set. It runs every job, and the deploy job runs only on `main` while the variable is `true`. The first deploy has no earlier Worker, so the record step warns and the job cannot roll back that deploy. How the job works is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ### 5. Set the Worker secrets
 
-Do this after the first deploy. Setting them before a Worker exists is untested. Generate long values with a tool that does not echo them.
+Do this after the first deploy. Setting them before a Worker exists is untested. `secret put` goes to wrangler as described above. Generate long values with a tool that does not echo them.
 
 ```bash
 uv run pywrangler secret put IP_HASH_SECRET

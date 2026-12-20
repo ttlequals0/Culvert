@@ -35,7 +35,7 @@ class Signals:
         return True
 
 
-async def call(
+async def call_with_headers(
     ops: Ops,
     method: str,
     path: str,
@@ -43,7 +43,7 @@ async def call(
     headers: dict[str, str] | None = None,
     signal: Signals | None = None,
     settings: Settings | None = None,
-) -> tuple[int, Any]:
+) -> tuple[int, Any, dict[str, str]]:
     context = AdminContext(
         db=ops.db,
         settings=settings or ops.settings,
@@ -67,6 +67,7 @@ async def call(
     }
     chunks: list[bytes] = []
     status = 0
+    answered_headers: dict[str, str] = {}
     pending = [{"type": "http.request", "body": raw, "more_body": False}]
 
     async def receive() -> dict[str, Any]:
@@ -76,11 +77,27 @@ async def call(
         nonlocal status
         if message["type"] == "http.response.start":
             status = message["status"]
+            answered_headers.update(
+                {k.decode().lower(): v.decode() for k, v in message.get("headers", [])}
+            )
         else:
             chunks.append(message.get("body", b""))
 
     await app(scope, receive, send)
-    return status, json.loads(b"".join(chunks) or "null")
+    return status, json.loads(b"".join(chunks) or "null"), answered_headers
+
+
+async def call(
+    ops: Ops,
+    method: str,
+    path: str,
+    body: Any = None,
+    headers: dict[str, str] | None = None,
+    signal: Signals | None = None,
+    settings: Settings | None = None,
+) -> tuple[int, Any]:
+    status, parsed, _ = await call_with_headers(ops, method, path, body, headers, signal, settings)
+    return status, parsed
 
 
 async def registered(ops: Ops) -> None:
@@ -104,6 +121,31 @@ def test_every_route_needs_the_token() -> None:
             for headers in ({}, {"authorization": "Bearer wrong"}, {"authorization": ADMIN}):
                 status, body = await call(ops, method, path, {}, headers)
                 assert (status, body) == (401, {"error": "unauthorized"}), (method, path)
+
+    run(ops, work)
+
+
+def test_every_admin_answer_is_no_store() -> None:
+    ops = Ops()
+
+    async def work() -> None:
+        await registered(ops)
+        for method, path, body, headers, expected in [
+            ("GET", "/admin/v1/limits", None, None, 200),
+            ("GET", "/admin/v1/health", None, None, 200),
+            ("GET", "/admin/v1/metrics", None, None, 200),
+            ("GET", "/admin/v1/bans", None, None, 200),
+            ("PUT", "/admin/v1/limits/kill-switch", {"enabled": False}, None, 200),
+            ("POST", f"/admin/v1/bans/tokens/{TOKEN_HASH}", {"reason": "abuse"}, None, 200),
+            ("GET", f"/admin/v1/instances/{'0' * 64}", None, None, 404),
+            ("POST", "/admin/v1/bans/from-url", {"url": "nope"}, None, 422),
+            ("POST", "/admin/v1/bans/from-url", {}, None, 422),
+            ("GET", "/admin/v1/limits", None, {}, 401),
+            ("GET", "/admin/v1/nowhere", None, None, 404),
+        ]:
+            status, _, answered_headers = await call_with_headers(ops, method, path, body, headers)
+            assert status == expected, (method, path)
+            assert answered_headers["cache-control"] == "no-store", (method, path, status)
 
     run(ops, work)
 

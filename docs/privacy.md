@@ -50,7 +50,7 @@ D1 also holds a small table of totals for the whole relay, such as how many requ
 
 ## Logs
 
-The Worker turns Cloudflare's per-request invocation logs and traces off. Its own log lines hold an hour-rounded timestamp, the kind of route, the status, the byte count and an error class. They never hold a path, a query string, a token, a token hash, a listener IP address, a user agent or a range.
+The Worker turns Cloudflare's per-request invocation logs and traces off, and a test pins that setting in `wrangler.toml`. Its own log lines hold an hour-rounded timestamp, the kind of route, the status, the byte count and an error class. They never hold a path, a query string, a token, a token hash, a listener IP address, a user agent or a range.
 
 Cloudflare keeps its own aggregate analytics for the zone, which the project does not control.
 
