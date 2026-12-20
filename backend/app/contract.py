@@ -54,7 +54,7 @@ class XCulvert(StrEnum):
 
 
 # Upgrade outcomes of GET /v1/connect, by status.
-UPGRADE_STATUSES = (101, 400, 401, 410, 426, 429)
+UPGRADE_STATUSES = (101, 400, 401, 410, 426, 429, 503)
 
 CONNECT_HEADERS = ("x-culvert-protocol", "x-culvert-token", "x-culvert-secret", "user-agent")
 

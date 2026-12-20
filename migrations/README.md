@@ -7,6 +7,7 @@ Plain SQL files for D1, applied in name order:
 | `0001_instances.sql` | `instances`, the table the Worker reads by token hash on every listener request and the Durable Object writes at registration |
 | `0002_limits_usage_bans.sql` | The rest of the `instances` columns (registration and last-connect network hashes, limit overrides, ban mirror, expiry day), the `usage` table and the `bans` table |
 | `0003_relay_counters.sql` | `relay_counters`, relay-wide counts with no instance in them |
+| `0004_relay_settings.sql` | `relay_settings`, relay-wide switches set through the admin API. The Worker reads the kill switch row with the token lookup |
 
 Only hashes and counts are stored.
 

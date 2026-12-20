@@ -151,7 +151,16 @@
             "type": "integer"
           },
           "killSwitch": {
+            "description": "The effective value: the var or the runtime flag.",
             "title": "Killswitch",
+            "type": "boolean"
+          },
+          "killSwitchRuntime": {
+            "title": "Killswitchruntime",
+            "type": "boolean"
+          },
+          "killSwitchVar": {
+            "title": "Killswitchvar",
             "type": "boolean"
           },
           "maxStreams": {
@@ -173,6 +182,8 @@
           "dailyBytes",
           "registrationsPerIpPerDay",
           "killSwitch",
+          "killSwitchVar",
+          "killSwitchRuntime",
           "provisional"
         ],
         "title": "GlobalLimits",
@@ -354,6 +365,42 @@
           "usageToday"
         ],
         "title": "InstanceView",
+        "type": "object"
+      },
+      "KillSwitchRequest": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "KillSwitchRequest",
+        "type": "object"
+      },
+      "KillSwitchResponse": {
+        "properties": {
+          "killSwitch": {
+            "title": "Killswitch",
+            "type": "boolean"
+          },
+          "killSwitchRuntime": {
+            "title": "Killswitchruntime",
+            "type": "boolean"
+          },
+          "killSwitchVar": {
+            "title": "Killswitchvar",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "killSwitch",
+          "killSwitchVar",
+          "killSwitchRuntime"
+        ],
+        "title": "KillSwitchResponse",
         "type": "object"
       },
       "LimitsRequest": {
@@ -630,6 +677,92 @@
           }
         ],
         "summary": "Ban From Url"
+      }
+    },
+    "/admin/v1/bans/networks/from-instance/{token_hash}": {
+      "post": {
+        "description": "Ban the network an instance last connected from. 409 when no network is recorded for it.",
+        "operationId": "admin_ban_network_of_instance",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_hash",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Token Hash",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ban Network Of Instance"
       }
     },
     "/admin/v1/bans/networks/{ip_hash}": {
@@ -1070,7 +1203,7 @@
     },
     "/admin/v1/limits": {
       "get": {
-        "description": "The limits every instance gets. The kill switch is a Worker var and is read-only here.",
+        "description": "The limits every instance gets, and the kill switch as the var, the runtime flag and the effective value.",
         "operationId": "admin_get_limits",
         "responses": {
           "200": {
@@ -1100,6 +1233,60 @@
           }
         ],
         "summary": "Get Limits"
+      }
+    },
+    "/admin/v1/limits/kill-switch": {
+      "put": {
+        "description": "Turn the runtime kill switch on or off. The `KILL_SWITCH` var still forces it on.",
+        "operationId": "admin_set_kill_switch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KillSwitchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KillSwitchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Kill Switch"
       }
     },
     "/admin/v1/metrics": {

@@ -99,7 +99,7 @@ class Registry:
     ) -> failures.Answer | None:
         """Check a connect. Returns the refusal, or None once the identity is in both stores."""
         if self._settings.quotas.kill_switch:
-            return limits.limited_answer(now)
+            return limits.kill_switch_answer(self._settings)
         ip = self.client_hash(client_ip)
         if self.tombstoned:
             await self._heal_tombstone(token_hash)

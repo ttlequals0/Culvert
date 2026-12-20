@@ -55,6 +55,8 @@ class Quotas:
     daily_bytes: int = 2 * 1024 * MIB
     registrations_per_ip_day: int = 5
     kill_switch: bool = False
+    # Retry-After for a refusal by the kill switch: short, so clients return soon after it is cleared.
+    kill_switch_retry_s: int = 900
 
 
 @dataclass(frozen=True)
@@ -133,6 +135,7 @@ QUOTA_VARS = {
     "DAILY_REQUESTS": "daily_requests",
     "DAILY_BYTES": "daily_bytes",
     "REGISTRATIONS_PER_IP_DAY": "registrations_per_ip_day",
+    "KILL_SWITCH_RETRY_S": "kill_switch_retry_s",
 }
 TIMING_VARS = {
     "FLUSH_INTERVAL_S": "flush_interval_s",

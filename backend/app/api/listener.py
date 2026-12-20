@@ -2,16 +2,24 @@
 
 import time
 
+from app.config import Settings
 from app.core import failures, instances
 from app.core.database import Database
 from app.core.identity import sha256_hex
-from app.services.limits import limited_answer
+from app.services.limits import kill_switch_answer, limited_answer
 
 
-async def resolve(db: Database, token: str, now: float | None = None) -> str | failures.Answer:
-    """Return the token hash to hand off to, or the answer: 404 for no row, 410 for a tombstone."""
+async def resolve(
+    db: Database, token: str, now: float | None = None, settings: Settings | None = None
+) -> str | failures.Answer:
+    """Return the token hash to hand off to, or the answer: 404 for no row, 410 for a tombstone.
+
+    The runtime kill switch comes first, so an unknown token learns nothing while it is on.
+    """
     token_hash = sha256_hex(token)
-    row = await instances.lookup(db, token_hash)
+    row, switched = await instances.lookup_with_switch(db, token_hash)
+    if switched:
+        return kill_switch_answer(settings or Settings())
     if row is None:
         return failures.NOT_FOUND
     if row.tombstone:
@@ -19,3 +27,23 @@ async def resolve(db: Database, token: str, now: float | None = None) -> str | f
     if row.banned:
         return limited_answer(time.time() if now is None else now)
     return token_hash
+
+
+async def handoff_for(
+    db: Database, token: str, now: float | None = None, settings: Settings | None = None
+) -> tuple[str | failures.Answer, str]:
+    """`resolve` plus the class to log. A database error is answered 503, never raised."""
+    try:
+        handoff = await resolve(db, token, now, settings)
+    except Exception as exc:
+        return failures.DATABASE_UNAVAILABLE, type(exc).__name__
+    return handoff, failures.error_class(handoff) if isinstance(handoff, failures.Answer) else ""
+
+
+async def connect_refusal(db: Database, settings: Settings) -> failures.Answer | None:
+    """The 429 owed to a connect while the runtime kill switch is on, else None."""
+    try:
+        switched = await instances.kill_switch_on(db)
+    except Exception:
+        return None  # fail open: a known instance may still reconnect during a database outage
+    return kill_switch_answer(settings) if switched else None

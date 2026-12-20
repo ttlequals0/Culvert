@@ -123,7 +123,7 @@
             }
           },
           "429": {
-            "description": "Banned, over a limit, or registration rate limited.",
+            "description": "Banned, over a limit, registration rate limited, or the operator's kill switch is on.",
             "headers": {
               "X-Culvert": {
                 "description": "Set on the relay's own failures only.",
@@ -140,6 +140,17 @@
                   ]
                 }
               },
+              "Retry-After": {
+                "description": "Seconds until the next UTC midnight for a ban, a daily limit or the registration limit. A short fixed wait while the kill switch is on.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The relay could not reach its database, or is not set up to register instances. No X-Culvert. Retry with backoff.",
+            "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
                 "schema": {
@@ -644,7 +655,7 @@
             }
           },
           "429": {
-            "description": "The instance is banned, over a limit or has `maxStreams` streams open.",
+            "description": "The instance is banned, over a limit or has `maxStreams` streams open, or the operator's kill switch is on. The kill switch is checked first, so it also answers an unknown token.",
             "headers": {
               "X-Culvert": {
                 "description": "Set on the relay's own failures only.",
@@ -662,7 +673,7 @@
                 }
               },
               "Retry-After": {
-                "description": "Seconds to wait before retrying.",
+                "description": "Seconds until the next UTC midnight for a ban or a daily limit, 5 for the stream limit, a short fixed wait while the kill switch is on.",
                 "schema": {
                   "type": "string"
                 }
@@ -726,7 +737,7 @@
             }
           },
           "503": {
-            "description": "The instance is offline (X-Culvert offline, Retry-After 300), or the origin sent 503 with its own Retry-After and no X-Culvert.",
+            "description": "The instance is offline (X-Culvert offline, Retry-After 300), the relay could not reach its database (no X-Culvert, Retry-After 30), or the origin sent 503 with its own Retry-After and no X-Culvert.",
             "headers": {
               "X-Culvert": {
                 "description": "Set on the relay's own failures only.",
@@ -1396,7 +1407,7 @@
             }
           },
           "429": {
-            "description": "The instance is banned, over a limit or has `maxStreams` streams open.",
+            "description": "The instance is banned, over a limit or has `maxStreams` streams open, or the operator's kill switch is on. The kill switch is checked first, so it also answers an unknown token.",
             "headers": {
               "X-Culvert": {
                 "description": "Set on the relay's own failures only.",
@@ -1414,7 +1425,7 @@
                 }
               },
               "Retry-After": {
-                "description": "Seconds to wait before retrying.",
+                "description": "Seconds until the next UTC midnight for a ban or a daily limit, 5 for the stream limit, a short fixed wait while the kill switch is on.",
                 "schema": {
                   "type": "string"
                 }
@@ -1478,7 +1489,7 @@
             }
           },
           "503": {
-            "description": "The instance is offline (X-Culvert offline, Retry-After 300), or the origin sent 503 with its own Retry-After and no X-Culvert.",
+            "description": "The instance is offline (X-Culvert offline, Retry-After 300), the relay could not reach its database (no X-Culvert, Retry-After 30), or the origin sent 503 with its own Retry-After and no X-Culvert.",
             "headers": {
               "X-Culvert": {
                 "description": "Set on the relay's own failures only.",

@@ -1,6 +1,7 @@
 """The admin routes, called as ASGI with a real database and a recording signal."""
 
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -8,7 +9,7 @@ from ops import TOKEN_HASH, Ops, run
 from rig import SECRET, TOKEN
 
 from app.api.admin.app import app
-from app.config import Secrets, Settings
+from app.config import DEFAULT_QUOTAS, Secrets, Settings
 from app.core import bans, instances
 from app.core.bans import BanKind
 from app.core.identity import sha256_hex
@@ -97,6 +98,8 @@ def test_every_route_needs_the_token() -> None:
             ("GET", "/admin/v1/bans"),
             ("POST", f"/admin/v1/bans/tokens/{TOKEN_HASH}"),
             ("POST", "/admin/v1/bans/from-url"),
+            ("POST", f"/admin/v1/bans/networks/from-instance/{TOKEN_HASH}"),
+            ("PUT", "/admin/v1/limits/kill-switch"),
         ]:
             for headers in ({}, {"authorization": "Bearer wrong"}, {"authorization": ADMIN}):
                 status, body = await call(ops, method, path, {}, headers)
@@ -222,6 +225,64 @@ def test_a_network_ban_signals_the_instances_last_seen_there() -> None:
     run(ops, work)
 
 
+def test_ban_the_network_an_instance_last_connected_from() -> None:
+    ops = Ops(Settings(), Secrets(ip_hash_secret=IP_SECRET))
+    path = f"/admin/v1/bans/networks/from-instance/{TOKEN_HASH}"
+
+    async def work() -> None:
+        await ops.connect(ops.core(), ip="203.0.113.7")
+        network = ip_hash("203.0.113.7", IP_SECRET)
+        signal = Signals()
+        status, body = await call(ops, "POST", path, {"reason": "abuse"}, signal=signal)
+        assert status == 200
+        assert body == {"kind": "ip", "hash": network, "banned": True, "notified": 1}
+        assert signal.sent == [TOKEN_HASH]
+        assert await bans.is_banned(ops.db, "0" * 64, network)
+        assert (await call(ops, "DELETE", f"/admin/v1/bans/networks/{network}"))[0] == 200
+        assert not await bans.is_banned(ops.db, "0" * 64, network)
+
+    run(ops, work)
+
+
+def test_ban_the_network_of_an_unknown_or_expired_instance_is_404() -> None:
+    ops = Ops(Settings(), Secrets(ip_hash_secret=IP_SECRET))
+    path = f"/admin/v1/bans/networks/from-instance/{TOKEN_HASH}"
+
+    async def work() -> None:
+        assert await call(ops, "POST", path, {}) == (404, {"error": "not_found"})
+        await ops.connect(ops.core(), ip="203.0.113.7")
+        await instances.tombstone(ops.db, TOKEN_HASH, ops.today)
+        assert await call(ops, "POST", path, {}) == (404, {"error": "not_found"})
+        assert await bans.listing(ops.db) == []
+
+    run(ops, work)
+
+
+def test_ban_the_network_of_an_instance_with_no_recorded_network_is_409() -> None:
+    ops = Ops()
+    path = f"/admin/v1/bans/networks/from-instance/{TOKEN_HASH}"
+
+    async def work() -> None:
+        await ops.connect(ops.core())  # development mode records no network
+        assert await call(ops, "POST", path, {}) == (409, {"error": "no_network_recorded"})
+        assert await bans.listing(ops.db) == []
+
+    run(ops, work)
+
+
+def test_ban_the_network_of_an_instance_needs_a_plain_reason() -> None:
+    ops = Ops(Settings(), Secrets(ip_hash_secret=IP_SECRET))
+    path = f"/admin/v1/bans/networks/from-instance/{TOKEN_HASH}"
+
+    async def work() -> None:
+        await ops.connect(ops.core(), ip="203.0.113.7")
+        status, body = await call(ops, "POST", path, {"reason": "see https://example.com/x"})
+        assert (status, body) == (422, {"error": "invalid_reason"})
+        assert await bans.listing(ops.db) == []
+
+    run(ops, work)
+
+
 def test_limits_overrides_are_stored_and_signalled() -> None:
     ops = Ops()
 
@@ -290,5 +351,38 @@ def test_nothing_secret_is_in_any_response() -> None:
         text = " ".join(seen)
         for value in (ADMIN, IP_SECRET, TOKEN, SECRET, sha256_hex(SECRET)):
             assert value not in text
+
+    run(ops, work)
+
+
+def test_the_kill_switch_is_set_and_cleared_at_runtime() -> None:
+    ops = Ops()
+
+    async def work() -> None:
+        path = "/admin/v1/limits/kill-switch"
+        off = {"killSwitch": False, "killSwitchVar": False, "killSwitchRuntime": False}
+        assert (await call(ops, "GET", "/admin/v1/limits"))[1].items() >= off.items()
+        status, body = await call(ops, "PUT", path, {"enabled": True})
+        assert (status, body) == (200, {**off, "killSwitch": True, "killSwitchRuntime": True})
+        assert (await call(ops, "GET", "/admin/v1/limits"))[1]["killSwitch"] is True
+        assert await instances.kill_switch_on(ops.db)
+        assert (await call(ops, "PUT", path, {"enabled": False}))[1] == off
+        assert not await instances.kill_switch_on(ops.db)
+        assert (await call(ops, "PUT", path, {"enabled": "yes"}))[0] == 422
+        assert (await call(ops, "PUT", path, {}))[0] == 422
+
+    run(ops, work)
+
+
+def test_the_kill_switch_var_wins_over_a_cleared_flag() -> None:
+    settings = Settings(quotas=replace(DEFAULT_QUOTAS, kill_switch=True))
+    ops = Ops(settings)
+
+    async def work() -> None:
+        status, body = await call(
+            ops, "PUT", "/admin/v1/limits/kill-switch", {"enabled": False}, settings=settings
+        )
+        assert status == 200
+        assert body == {"killSwitch": True, "killSwitchVar": True, "killSwitchRuntime": False}
 
     run(ops, work)

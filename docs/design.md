@@ -1,6 +1,6 @@
 # Culvert design
 
-Status: draft 4, 2026-12-19. Nothing is built yet.
+Status: draft 4, 2026-12-19. The relay is built and not deployed; see [status.md](status.md).
 Checked against: MinusPod 2.104.31, AdSieve 0.7.1.
 Hostname: `culvert.minuspod.app`
 
@@ -169,6 +169,7 @@ Workers WebSockets give no backpressure signal, so the protocol carries its own.
 | Token tombstoned | 410, answered by the Worker |
 | Instance registered, socket down | 503, `Retry-After: 300`, `X-Culvert: offline` |
 | Instance banned, over a limit, or already at its stream cap | 429, `Retry-After`, `X-Culvert: limited` |
+| The D1 lookup fails | 503, `Retry-After: 30`, no `X-Culvert`, answered by the Worker |
 | No `res` within 30 s | 504, `X-Culvert: timeout` |
 | Socket drops mid-stream | Response aborted. The app resumes with `Range`. |
 | Listener stops reading for `STALL_TIMEOUT_S` | Response aborted, `cancel` to the app |
@@ -220,8 +221,8 @@ The Worker rejects any path that is not one of the shapes MinusPod's feed routes
 
 The routes live under `/admin/v1`, take `Authorization: Bearer <ADMIN_TOKEN>` and are documented in `contract/admin-openapi.json`, which is generated from the FastAPI app and never edited by hand. A token under 32 characters, or none, turns the routes off: they answer 404 as if absent. A wrong or missing token is 401. Both answers come from the Worker before FastAPI is imported, so an unauthorized request costs no import.
 
-- Limits: `PUT /instances/{tokenHash}/limits` sets per-instance overrides for streams, daily requests and daily bytes. `GET /limits` shows the defaults and the kill switch. The kill switch is the `KILL_SWITCH` Worker var, not an admin write: the Worker has to read it on every listener request, the only database call allowed there is the primary-key read, and a Worker cannot enumerate Durable Objects to tell live sockets about a runtime flag. Flipping the var redeploys the Worker, which already ends every socket.
-- Bans: ban and unban by token hash or by network hash, or from a reported feed URL. That route takes the URL in the request body, hashes the token in it and stores only the hash. It never stores or logs the URL, the path or the key, and a validation failure does not echo the input. A reason is free text up to 200 characters and may not contain an address or a long hex value.
+- Limits: `PUT /instances/{tokenHash}/limits` sets per-instance overrides for streams, daily requests and daily bytes. `GET /limits` shows the defaults and the kill switch. `PUT /limits/kill-switch` sets or clears the runtime kill switch. The `KILL_SWITCH` var is a deploy-time override that forces it on. The flag is a row in `relay_settings` that the Worker reads in the same statement as the token lookup, so the listener path makes one D1 query. Open sockets stay open, because a Worker cannot enumerate Durable Objects, and their requests are refused at the Worker.
+- Bans: ban and unban by token hash or by network hash. A ban can also come from a reported feed URL, or name the network an instance last connected from by its token hash. The URL route takes the URL in the body, hashes the token in it and stores only the hash. It never stores or logs the URL, the path or the key, and a validation failure does not echo the input. A reason is free text up to 200 characters and may not contain an address or a long hex value.
 - Health: the relay's version, instances seen today, instances with traffic today and the day's error counts by class with each as a percentage of the listener requests that reached an object. There is no live socket count: a Durable Object cannot be enumerated, and writing at every connect and disconnect would spend the D1 write cap. "Seen today" counts instances whose last-connected day is today, which a connect or the daily check while connected sets.
 - Metrics: totals for requests, bytes and Durable Object duration against the plan caps, and the busiest instances by usage today. The totals are read from the `usage` table, so they lag by up to the flush interval, and the duration, request and write figures are estimates (section 5.8).
 
@@ -241,13 +242,14 @@ D1, three tables. The Worker reads `instances` by token hash on every listener r
 | `instances` | token hash, secret hash, registration day, last-connected day, salted IP hash of the registration, salted IP hash of the last connect, limit overrides, tombstone flag |
 | `bans` | token hash or IP hash, reason, date |
 
-- The Worker's one D1 read per listener request is a primary-key lookup, and it is the only database call on the listener path.
+- The Worker's one D1 query per listener request is a primary-key lookup plus the kill switch row, and it is the only database call on the listener path.
 - Each Durable Object flushes its usage on an hourly alarm if it had traffic, so no single request causes a D1 write.
 - A ban by token hash is also set as a flag in that instance's Durable Object.
 - D1 has point-in-time restore, 7 days on the free plan. A daily export to B2, as AdSieve does, is optional, because nothing in D1 is irreplaceable.
 - Never stored anywhere: route token, instance secret, slug key, paths, slug hashes, query strings, feed keys, listener IPs, user agents, show or episode identifiers.
 - The `instances` table also carries a ban mirror and the day of expiry. The ban lives in `bans`; the column lets the Worker answer a banned token 429 from the row it already reads, without waking an object.
 - A fourth table, `relay_counters`, holds relay-wide counts with no instance in them: errors by class per day, and the operator notices sent per hour.
+- A fifth table, `relay_settings`, holds the runtime kill switch flag.
 - Each Durable Object also keeps its counters, schedule and last-connected time in its own storage.
 
 ### 5.5 Limits
@@ -258,7 +260,7 @@ Free plan caps fail for the whole account at once, so per-instance caps exist fr
 - A stream whose listener drains nothing for 60 seconds is ended (`STALL_TIMEOUT_S`), so a stuck listener cannot hold a slot.
 - Per-instance daily request and byte thresholds, set by the `DAILY_REQUESTS` and `DAILY_BYTES` Worker vars, with per-instance overrides in `instances`.
 - Registration rate limit per source IP hash, `REGISTRATIONS_PER_IP_DAY`. It counts instances registered today from the network, by a hash written only at registration. A later connect from another network does not change the count, and the limit needs no table of its own. The count and the insert are one SQL statement, which SQLite runs atomically, so concurrent first connects from one network cannot all pass the check. A row put back by the self-heal has no registration network and is not counted. The hash is salted with the `IP_HASH_SECRET` Worker secret, and an IPv6 address is cut to its /48 first, as in AdSieve, so one network counts once. An IPv4-mapped IPv6 address counts as the IPv4 address.
-- A global kill switch, the `KILL_SWITCH` var. While it is true the Worker answers every listener request and connect with 429 and wakes no object.
+- A global kill switch, the `KILL_SWITCH` var or the runtime flag that `PUT /admin/v1/limits/kill-switch` sets in D1. While either is on the Worker answers every listener request and connect with 429 and wakes no object. It checks the switch first, so an unknown or tombstoned token gets 429 too. Open sockets stay open, and their requests are refused at the Worker. `Retry-After` is `KILL_SWITCH_RETRY_S` (default 900), so clients return soon after the switch is cleared.
 - Limits are best effort. An ID is free to regenerate, with the IP hash as the backstop.
 - Over a limit, a listener gets 429 `limited` with `Retry-After` set to the seconds to the next UTC midnight. A connect gets the same. A live socket is closed with 4002: at once when its bytes pass the daily limit, so a stream can be cut, and once its last stream ends when its requests pass the daily limit, so a running stream is never cut for a request count. Per-instance counters live in the object, reset at the day boundary and are saved once per finished stream. An object evicted mid-stream loses that stream's counts, so an instance can overshoot by a stream, and a frame in flight can pass the byte limit by one chunk.
 - The relay refuses to register a new instance outside development when `IP_HASH_SECRET` is missing or under 32 characters, with 503. AdSieve fails closed the same way, for every write and in every environment. Culvert refuses only the registration, because an instance that is already registered can still be served without the hash; it stops recording the network. In development the hash is skipped, with no network ban and no registration limit, so a local run needs no secret. The environment is the `ENVIRONMENT` var, which `wrangler.toml` sets to `production`.
@@ -270,7 +272,7 @@ Free plan caps fail for the whole account at once, so per-instance caps exist fr
 - Durable Objects: 100,000 requests and 13,000 GB-s of duration per day, across the account. Duration is billed at a flat 128 MB, so the cap is about 28 hours of active relaying per day across all instances.
 - A connected, idle instance costs nothing while hibernated.
 - Incoming WebSocket frames bill at 20:1.
-- D1: 100,000 row writes per day and 5 million rows read per day. Each listener request reads one row.
+- D1: 100,000 row writes per day and 5 million rows read per day. Each listener request reads two: the instance row and the kill switch row.
 - Workers do not limit response body size, so an episode of any size streams through. The 100 MB limit on the Free and Pro plans applies to request bodies only.
 - A WebSocket message may be up to 32 MiB. Frames here are 256 KiB.
 - Workers: 100,000 requests per day on the free plan, across the account, counted by the Worker for every listener request, connect and admin call.
@@ -492,7 +494,7 @@ MinusPod gets a new `docs/culvert.md` and updates to `security-and-storage.md`, 
 
 | What is lost | What the user sees | What they do |
 |---|---|---|
-| D1 registry | Listeners of an affected instance get 404 until its next connect or the daily check, at most a day. Bans and limit overrides in D1 are lost with it and must be set again. | Nothing for the address; set a ban or an override again |
+| D1 registry | Listeners of an affected instance get 404 until its next connect or the daily check, at most a day. The object writes its limit overrides back with the row, so only bans are lost and must be set again. | Nothing for the address; set the bans again |
 | A Durable Object's storage | Nothing. The instance re-registers on its next connect. | Nothing |
 | The instance's values, database backup available | Feeds fail while the server is down, then resume on the same URLs | Restore the backup with the saved encryption key |
 | The instance's values, no backup | Every remote feed fails to refresh. Old URLs answer 503, then 410 after expiry. | Enable Culvert again, re-add feeds from the remote OPML |

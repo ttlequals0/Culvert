@@ -43,6 +43,9 @@ UNSUPPORTED_PROTOCOL = with_marker(426, XCulvert.PROTOCOL)
 
 # The relay cannot register instances: a platform failure from the app's side, so it backs off.
 UNAVAILABLE = Answer(503, {"retry-after": OFFLINE_RETRY_AFTER_S})
+# A database error is usually brief, so the wait is short. No marker: the relay is not the cause.
+DATABASE_RETRY_AFTER_S = "30"
+DATABASE_UNAVAILABLE = Answer(503, {"retry-after": DATABASE_RETRY_AFTER_S})
 
 
 def limited_until(retry_after_s: int) -> Answer:
