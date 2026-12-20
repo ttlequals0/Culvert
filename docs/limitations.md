@@ -19,7 +19,7 @@
 
 ## Free-plan caps
 
-As understood from Cloudflare's published limits. Check them against the current limits before relying on them. They apply to the whole account, so exhausting one takes the relay down for everyone until the daily reset, and they are shared with every other Worker on the account, such as AdSieve. Past a cap, operations fail until the reset. There is no bill.
+As understood from Cloudflare's published limits. Check them against the current limits before relying on them. They apply to the whole account, so exhausting one takes the relay down for everyone until the daily reset, and they are shared with every other Worker on the account, such as AdSieve. There is no bill.
 
 | Cap | Free plan, per day |
 |---|---|

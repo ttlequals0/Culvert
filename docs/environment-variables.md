@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-Every Worker var and secret. Defaults come from `backend/app/config.py` and apply when a var is unset. The "In `wrangler.toml`" column shows what the repository ships. How to set them is in [configuration.md](configuration.md).
+Every Worker var and secret. Defaults come from `backend/app/config.py` and apply when a var is unset. How to set them is in [configuration.md](configuration.md).
 
 ## Vars
 

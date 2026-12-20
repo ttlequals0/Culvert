@@ -72,7 +72,6 @@ https://relay.example.com/r/<route_token>/episodes/<slug_hash>/<episode_id>.mp3?
 
 The relay issues nothing. The first authenticated connect for an unseen token states a secret and the relay stores its hash ([trust on first use](glossary.md#trust-on-first-use)). Every later connect must present the same secret.
 
-- First registration wins.
 - One socket per instance. A new authenticated connect closes the previous socket with 4001.
 - The secret can be [rotated](glossary.md#rotation) over an authenticated socket. Feed URLs do not change. At most `ROTATIONS_PER_SOCKET` rotations succeed per socket. A rotation with the secret already in use writes nothing.
 - Rotation writes D1 first and the object's storage last, and `rotated` is sent only after both. If the storage write fails after D1 succeeded, the relay writes the old hash back to D1 and answers `rotate_failed`. If that write-back fails too, D1 is ahead of the object, and the next connect-time check rewrites D1 from the object. A malformed secret is `rotate_failed` and writes nothing.
@@ -94,8 +93,7 @@ At registration, rotation and tombstoning the object also writes the hash or tom
 A connected, idle instance costs nothing while its Durable Object [hibernates](glossary.md#hibernation).
 
 - Keepalive is the WebSocket control-frame ping from the app. The runtime answers it without waking the object. There is no text ping, and the relay sends no pings. An ordinary frame does [wake](glossary.md#wake) the object ([status.md](status.md#checked-on-local-workerd-only)).
-- A redeploy or an evicted object ends the socket with no close frame. The app sees an abnormal close with no code and reconnects with backoff, as for 1001, which the relay cannot send.
-- The app reconnects with exponential backoff and jitter.
+- A redeploy or an evicted object ends the socket with no close frame. The app sees an abnormal close with no code and reconnects with exponential backoff and jitter, as for 1001, which the relay cannot send.
 
 ## Streams and flow control
 

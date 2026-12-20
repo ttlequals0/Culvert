@@ -24,10 +24,10 @@ How to set and change the relay's behavior. The full list of names, defaults and
 
 ## Changing a var
 
+Caution: a deploy ends every instance socket with no close frame. Instances reconnect with backoff. A deploy that sets `CHUNK_BYTES` or `ACK_EVERY_BYTES` above `WINDOW_BYTES` fails every request, and the health check rolls it back.
+
 1. Edit `[vars]` in `wrangler.toml` on a branch. Do not commit the real database ID.
 2. Merge to `main`. The [deploy job](DEPLOYMENT.md#the-pipeline) applies it.
-
-Caution: a deploy ends every instance socket with no close frame. Instances reconnect with backoff. A deploy that sets `CHUNK_BYTES` or `ACK_EVERY_BYTES` above `WINDOW_BYTES` fails every request, and the health check rolls it back.
 
 ## Provisional limits
 
@@ -35,7 +35,7 @@ Caution: a deploy ends every instance socket with no close frame. Instances reco
 
 ## Per-instance overrides
 
-An override replaces the Worker default for one instance. The call replaces all three overrides, and a null or missing field clears that override. See [operations](operations.md#per-instance-limits).
+An override replaces the Worker default for one instance. See [operations](operations.md#per-instance-limits).
 
 ## Moving to a paid plan
 

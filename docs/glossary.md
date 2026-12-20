@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-Terms the relay docs use, in plain words, each linked to the docs that cover it.
+Terms the relay docs use, each linked to the docs that cover it.
 
 ## Contents
 

@@ -19,7 +19,7 @@ Items marked **OPEN** are undecided. Items marked **VERIFY** are facts not yet c
 
 Podcast apps that fetch feeds from their vendor's servers (Pocket Casts, Overcast, Castro) need a public feed URL. For a self-hosted MinusPod that means a tunnel, a reverse proxy or a port-forward, the main setup hurdle after Docker Compose. Culvert gives an instance with no inbound access a public feed address from one setting. Culvert is a simplicity feature: where two designs are otherwise equal, the one with less user friction wins.
 
-It serves only what a podcast app fetches, GET and HEAD only. It gives no access to the MinusPod UI or API, serves nothing while the instance is offline, has no accounts, sign-up or payment, and does not hide traffic from the relay operator.
+It serves only what a podcast app fetches, over GET and HEAD. It gives no access to the MinusPod UI or API, serves nothing while the instance is offline, has no accounts, sign-up or payment, and does not hide traffic from the relay operator.
 
 ## Decisions
 

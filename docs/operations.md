@@ -81,7 +81,6 @@ Send `{"enabled": false}` to lift it.
 - Instances see a refused connect as 429 and show the limited state. `/v1/health`, `/v1/contract` and the admin routes keep answering.
 - When D1 fails, the switch check lets a connect through so a known instance can reconnect. A listener request gets 503.
 - Setting the var needs a deploy, which ends every instance socket.
-- There is no live socket count, so the switch cannot report who was connected.
 
 ## Bans and takedowns
 
@@ -114,7 +113,7 @@ A token that was never registered is still banned, and gets 429 when it first co
 
 ### By hash or network
 
-All take `{"reason": "..."}` (default `takedown`) and answer `kind`, `hash`, `banned` and `notified`. `DELETE` lifts a ban and answers 404 `not_found` when there was none. Examples use `-H "Authorization: Bearer $ADMIN_TOKEN"` and `-H "Content-Type: application/json"`.
+All take `{"reason": "..."}` (default `takedown`) and answer `kind`, `hash`, `banned` and `notified`. `DELETE` lifts a ban and answers 404 `not_found` when there was none.
 
 | Action | Route |
 |---|---|
@@ -172,7 +171,7 @@ Delivery:
 - Each cap level and each spike goes out once per UTC day. The over-limit notice goes out again only when its count rises.
 - An event name goes out at most 5 times per UTC hour. The sixth sends one `Notifications Suppressed` notice and the rest are dropped.
 - A receiver that fails (network error or status 500 or above) is tried twice and then skipped. Any status below 500 counts as delivered.
-- The once-per-day marker is written before the send, so a skipped notice is not retried: if the receiver was down, that cap level's notice is lost for the day.
+- The once-per-day marker is written before the send, so a notice the receiver missed is not retried and is lost for the day.
 - Totals are the estimates above, so a notice can lag by up to an hour.
 
 ## Rotating secrets
