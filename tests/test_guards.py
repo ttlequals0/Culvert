@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -290,3 +291,17 @@ def test_a_caught_exception_on_the_listener_and_connect_path_is_used_only_for_it
             uses = len(re.findall(rf"\b{handler.name}\b", text))
             assert uses == text.count(f"type({handler.name}).__name__"), f"{path}:{handler.lineno}"
     assert seen >= 2
+
+
+def test_wrangler_toml_keeps_invocation_logs_and_traces_off_and_has_no_log_consumer() -> None:
+    config = tomllib.loads((ROOT / "wrangler.toml").read_text())
+    observability = config["observability"]
+    assert observability["logs"]["invocation_logs"] is False
+    assert observability["traces"]["enabled"] is False
+    assert (
+        "destinations" not in observability["logs"]
+        and "destinations" not in observability["traces"]
+    )
+    assert config.get("logpush", False) is False
+    assert "tail_consumers" not in config
+    assert "env" not in config  # an environment block could switch any of the above back on
