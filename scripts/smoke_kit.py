@@ -344,9 +344,10 @@ class StandIn:
         # any other path (such as /silent) is never answered
 
 
-async def connect_instance(
-    port: int, secret: str = SECRET, token: str = TOKEN, ip: str = CONNECT_IP
+async def connect_relay(
+    ws_base: str, secret: str = SECRET, token: str = TOKEN, ip: str = CONNECT_IP
 ) -> ClientConnection:
+    """Open the instance socket on a relay at `ws_base` (a ws:// or wss:// URL)."""
     headers = {
         "X-Culvert-Protocol": "1",
         "X-Culvert-Token": token,
@@ -354,11 +355,17 @@ async def connect_instance(
         "cf-connecting-ip": ip,
     }
     return await connect(
-        f"ws://127.0.0.1:{port}/v1/connect",
+        f"{ws_base}/v1/connect",
         additional_headers=headers,
         user_agent_header="MinusPod/0.0.0",
         open_timeout=30,
     )
+
+
+async def connect_instance(
+    port: int, secret: str = SECRET, token: str = TOKEN, ip: str = CONNECT_IP
+) -> ClientConnection:
+    return await connect_relay(f"ws://127.0.0.1:{port}", secret, token, ip)
 
 
 async def refused(port: int, headers: dict[str, str]) -> tuple[int, dict[str, str]]:
