@@ -25,7 +25,7 @@ The relay is built through the operations layer. Each item is in code and covere
 - The Durable Object: Hibernation WebSocket, first-wins registration, secret check, one socket per instance (4001), close 1011 when accepting fails, rotation (D1 first), idle expiry with a tombstone (4004), optional purge, and D1 and object repair on connect and daily.
 - Streaming: GET and HEAD, ranges and conditional requests, multiplexing, the stream cap, window enforcement, `ack`, `cancel`, the stall, idle and lifetime ends, the text frame, wasted frame and rotation caps, and failure mapping with `X-Culvert`.
 - Limits: daily requests and bytes with per-instance overrides, the registration limit, the kill switch (var and runtime flag), close code 4002.
-- Operations: the hourly usage flush, the admin API (limits, bans by token hash, network hash, feed address or an instance's network, instance view, health, metrics), four signed webhook events and a suppression notice, and fixed five-field logs with guard tests.
+- Operations: the usage flush, the admin API (limits, bans by token hash, network hash, feed address or an instance's network, instance view, health, metrics), four signed webhook events and a suppression notice, and fixed five-field logs with guard tests.
 - Deploy tooling: the `deploy` job in the `production` environment (on a push to `main` or by hand), version record, health check, rollback script, lock comparison, zone setup, the load script and the takedown form.
 - A test pins the privacy settings in `wrangler.toml`: invocation logs and traces off, no logpush and no tail consumers.
 
@@ -98,7 +98,7 @@ Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps)
 
 ## Before the load test
 
-- `scripts/load_instance.py` registers stand-in instances on a relay, drives listener requests at them and reports latency (p50, p95, p99 and max for time to first byte and total time, status counts and close codes). After an idle gap it sends a wake request and reports that latency apart. Flags and defaults:
+`scripts/load_instance.py` registers stand-in instances on a relay, drives listener requests at them and reports latency (p50, p95, p99 and max for time to first byte and total time, status counts and close codes). After an idle gap it sends a wake request and reports that latency apart. Flags and defaults:
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -112,7 +112,10 @@ Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps)
 | `--i-own-this-relay` | off | Allow a non-local relay |
 | `--self-test` | off | Run against a local dev Worker |
 
-  A host other than `127.0.0.1`, `localhost` or `::1` is refused without `--i-own-this-relay`. A remote run is capped at 5 instances, the relay's default registrations per network per day. There is no unregister path, so test registrations stay until idle expiry or an operator ban. The smoke job runs the script's `--self-test`.
+The script refuses a host other than `127.0.0.1`, `localhost` or `::1` without `--i-own-this-relay`. A remote run is capped at 5 instances, the relay's default registrations per network per day. There is no unregister path, so test registrations stay until idle expiry or an operator ban. The smoke job runs the script's `--self-test`.
+
+Before the run:
+
 - Decide what the run may spend. A load test uses the account's daily free caps, which other Workers share. State the expected consumption before running it.
 - Measure CPU per frame, wake delay after idle, D1 lookup latency, one large episode, eight streams and a slow listener.
 - Pass criteria are in [design.md](design.md#decisions). If one is not met, choose a fallback before phase 4 work builds on it.

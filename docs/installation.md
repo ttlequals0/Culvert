@@ -48,7 +48,7 @@ Cloudflare's documentation lists deploying a Worker that does not exist yet as n
 
 ## Steps
 
-Do these in order. Nothing is automatic.
+Do these in order.
 
 ### 1. Create the D1 database
 
@@ -60,7 +60,7 @@ Copy the ID it prints. `wrangler.toml` keeps the placeholder `00000000-0000-0000
 
 ### 2. Set up the `production` environment
 
-Create a GitHub environment named `production` under Settings > Environments and restrict its deployment branches to `main`. Caution: put the secrets on the environment, not the repository, so a workflow run from another branch cannot read them. The `deploy` job runs in this environment.
+Caution: a secret set on the repository can be read by a workflow run from another branch, so put the secrets on the environment. Create a GitHub environment named `production` under Settings > Environments, restrict its deployment branches to `main`, and add the values below. The `deploy` job runs in it.
 
 | Name | Kind | Value |
 |---|---|---|

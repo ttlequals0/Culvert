@@ -25,12 +25,12 @@ Nothing deploys from a branch. The `deploy` job refuses to run on any ref except
 
 ## The deploy job
 
-The workflow also runs by hand: Actions, the CI workflow, Run workflow, branch `main`. A run from any other branch skips `deploy`. Use it to deploy `main` when it was merged before `CULVERT_DEPLOY_ENABLED` was set.
+The workflow also runs by hand: Actions, the CI workflow, Run workflow, branch `main`. A run from any other branch skips `deploy`. Use it to deploy `main` when it was merged before the variable was set.
 
 1. Download the `worker-lock` artifact, sync and compare again before touching production. A re-run after the artifact expires fails here.
 2. Record the live Worker version (`scripts/deploy_rollback.py record`). If the status cannot be read, the step fails and production is unchanged. On a first deploy, or when the live Worker is not healthy, it warns and the deploy proceeds with no rollback target.
 3. Write `D1_DATABASE_ID` into `wrangler.toml` in the job's checkout. It fails if the placeholder is still there.
-4. Apply pending [D1](glossary.md#d1) migrations: `uv run pywrangler d1 migrations apply culvert --remote --force`. `--force` (alias `-y`) applies pending migrations without a prompt, and CI skips prompts too.
+4. Apply pending [D1](glossary.md#d1) migrations: `uv run pywrangler d1 migrations apply culvert --remote --force`. `--force` (alias `-y`) applies them without a prompt, as CI would anyway.
 5. Deploy with `uv run pywrangler deploy`. This also applies the [Durable Object](glossary.md#durable-object) class migrations in `wrangler.toml`.
 6. Check `/v1/health` with `scripts/check_deploy_health.py`. It polls up to 12 times, 10 seconds apart, and passes only when `status` is `ok` and `version` equals `__version__` in `backend/app/version.py`.
 7. If step 6 fails after step 5 succeeded, roll the Worker back to the recorded version and poll until it reports the recorded app version. The job still ends as failed.
@@ -49,7 +49,7 @@ Cautions:
 
 ## Rollback
 
-The job rolls back by itself in the case above. It cannot when the Worker was not deployed in the run, when this is the first deploy, or when the live Worker did not answer a healthy `/v1/health` beforehand. The rollback is untested on Cloudflare.
+The job rolls back by itself in step 7 of the deploy job. It cannot when the Worker was not deployed in the run, when this is the first deploy, or when the live Worker did not answer a healthy `/v1/health` beforehand. The rollback is untested on Cloudflare.
 
 ## Deploying by hand
 
