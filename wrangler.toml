@@ -46,10 +46,10 @@ WINDOW_BYTES = 4194304
 ACK_EVERY_BYTES = 1048576
 RESPONSE_HEAD_TIMEOUT_S = 30
 STALL_TIMEOUT_S = 60
-# A text frame above TEXT_FRAME_BYTES is a protocol error. A socket that sends more than
-# WASTED_FRAMES_PER_SOCKET frames that do no work, or rotates more than ROTATIONS_PER_SOCKET times, is closed.
+# A text frame above TEXT_FRAME_BYTES, or more than WASTED_FRAMES_PER_HOUR frames that do no work
+# in an hour, closes the socket. Rotations past ROTATIONS_PER_SOCKET answer rotate_failed.
 TEXT_FRAME_BYTES = 65536
-WASTED_FRAMES_PER_SOCKET = 200
+WASTED_FRAMES_PER_HOUR = 200
 ROTATIONS_PER_SOCKET = 5
 IDLE_EXPIRY_DAYS = 90
 USAGE_RETENTION_DAYS = 30

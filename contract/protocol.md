@@ -177,7 +177,7 @@ Relay to app. The new secret is stored. No fields beyond `type`. After it the re
 {"type": "rotated"}
 ```
 
-The relay answers `rotated` only after it has stored the new secret. If the secret is not 64 lowercase hex characters, or the relay cannot store it, it sends `err` with `rotate_failed` and no `id`. The old secret stays valid and the socket stays open. A `rotate` with no string `secret` is a `bad_frame`. A `rotate` that carries the secret already in use is answered `rotated` with nothing written, and a socket may rotate at most 5 times. Rotation changes nothing else: the token and every feed URL stay as they are.
+The relay answers `rotated` only after it has stored the new secret. If the secret is not 64 lowercase hex characters, or the relay cannot store it, it sends `err` with `rotate_failed` and no `id`. The old secret stays valid and the socket stays open. A `rotate` with no string `secret` is a `bad_frame`. A `rotate` that carries the secret already in use is answered `rotated` with nothing written. After 5 rotations on one socket the relay answers `rotate_failed` and keeps the socket open. Rotation changes nothing else: the token and every feed URL stay as they are.
 
 ### `err`
 

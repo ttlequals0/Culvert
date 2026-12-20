@@ -8,8 +8,8 @@ has its own version, in `contract/README.md`.
 
 ### Security
 
-- A malformed `X-Culvert-Protocol` value can no longer raise before authentication, and no Worker or object handler lets an exception escape: it is logged by class name and answered 500.
-- A text frame over `TEXT_FRAME_BYTES` (65536) closes the socket with 4003. A socket that sends more than `WASTED_FRAMES_PER_SOCKET` (200) frames that do no work is closed with 4003, and a socket may rotate its secret at most `ROTATIONS_PER_SOCKET` (5) times. A `rotate` with the secret already in use writes nothing.
+- A malformed `X-Culvert-Protocol` value can no longer raise before authentication. No Worker or object handler lets an exception escape: it is logged by class name and answered 500.
+- A text frame over `TEXT_FRAME_BYTES` (65536) closes the socket with 4003. A socket that sends more than `WASTED_FRAMES_PER_HOUR` (200) frames that do no work in an hour is closed with 4003. After `ROTATIONS_PER_SOCKET` (5) rotations on a socket, further `rotate` frames are answered `rotate_failed` and the socket stays open. A `rotate` with the secret already in use writes nothing.
 - Every answer the relay builds carries `Cache-Control: no-store`. A relayed response keeps the instance's own value.
 - With `ENVIRONMENT` set to `production`, a plain `http` request is answered 308 to the `https` address before any lookup.
 - A connect with malformed headers is refused before the D1 kill switch read.

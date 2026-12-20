@@ -190,8 +190,8 @@ Set in `[vars]` in `wrangler.toml`. The names match `backend/app/config.py`, who
 | `RESPONSE_HEAD_TIMEOUT_S` | 30 | 30 | No | Seconds to wait for the app's `res` before answering 504. |
 | `STALL_TIMEOUT_S` | 60 | 60 | No | Seconds a listener may drain nothing while bytes wait before the stream is cancelled. |
 | `TEXT_FRAME_BYTES` | 65536 | 65536 | No | Largest text frame an app may send. A larger one is a `bad_frame` and closes the socket with 4003. |
-| `WASTED_FRAMES_PER_SOCKET` | 200 | 200 | No | Frames per socket that do no work: unknown types, unknown stream ids, frames answered with `err`. Past this the socket is closed with 4003. |
-| `ROTATIONS_PER_SOCKET` | 5 | 5 | No | Successful `rotate` frames per socket. Further ones are answered `rotate_failed`. |
+| `WASTED_FRAMES_PER_HOUR` | 200 | 200 | No | Frames per hour on a socket that do no work: unknown types, unknown stream ids, frames answered with `err`. Past this the socket is closed with 4003. |
+| `ROTATIONS_PER_SOCKET` | 5 | 5 | No | Successful `rotate` frames per socket. Further ones are answered `rotate_failed` and the socket stays open. |
 | `IDLE_EXPIRY_DAYS` | 90 | 90 | No | Days without a connection before a registration expires. Reported to instances. |
 | `USAGE_RETENTION_DAYS` | 30 | 30 | No | Days of `usage` rows and relay counters kept. |
 | `TOMBSTONE_RETENTION_DAYS` | unset | unset | No | When set, a tombstone is deleted this many days after expiry and the address can be claimed again. Unset keeps tombstones. |

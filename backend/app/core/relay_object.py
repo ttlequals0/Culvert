@@ -31,6 +31,7 @@ from app.services import limits
 from app.utils.clock import day_of
 
 KEY_EPOCH = "epoch"
+WASTE_WINDOW_S = 3600
 MIN_STATUS = 200
 MAX_STATUS = 599
 NO_BODY_STATUSES = (204, 304)
@@ -185,7 +186,8 @@ class RelayCore:
         self._counters = Counters(store)
         self._schedule: Schedule | None = None
         self._armed: float | None = None
-        self._wasted = 0  # frames of the current socket that did no work
+        self._wasted = 0  # frames that did no work in the current hour of this socket
+        self._wasted_since = 0.0
         self._rotations = 0  # successful rotations on the current socket
         self._dirty = False
         self._wiped = False  # storage was emptied by a purge, so nothing more is written
@@ -246,11 +248,15 @@ class RelayCore:
         return self._within_budget(done)
 
     def _waste(self) -> None:
+        now = self._clock()
+        if now - self._wasted_since > WASTE_WINDOW_S:
+            self._wasted = 0
+            self._wasted_since = now
         self._wasted += 1
 
     def _within_budget(self, actions: list[Action]) -> list[Action]:
-        """Close the socket once it has sent more wasted frames than the limit allows."""
-        over = self._wasted > self.settings.limits.wasted_frames_per_socket
+        """Close the socket once it has sent more wasted frames in the hour than the limit allows."""
+        over = self._wasted > self.settings.limits.wasted_frames_per_hour
         if over and not any(isinstance(action, CloseCurrent) for action in actions):
             return [*actions, CloseCurrent(CloseCode.PROTOCOL_ERROR, "protocol error")]
         return actions
@@ -297,6 +303,7 @@ class RelayCore:
             self._epoch = previous + 1
             self._store.put(KEY_EPOCH, str(self._epoch))
             self._wasted = 0
+            self._wasted_since = self._clock()
             self._rotations = 0
             self._touch_connected(now)
             actions = self._end_all()

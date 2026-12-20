@@ -25,7 +25,7 @@ class Limits:
     response_head_timeout_s: int = 30
     stall_timeout_s: int = 60
     text_frame_bytes: int = 64 * KIB
-    wasted_frames_per_socket: int = 200
+    wasted_frames_per_hour: int = 200
     rotations_per_socket: int = 5
 
     def __post_init__(self) -> None:
@@ -134,7 +134,7 @@ LIMIT_VARS = {
     "RESPONSE_HEAD_TIMEOUT_S": "response_head_timeout_s",
     "STALL_TIMEOUT_S": "stall_timeout_s",
     "TEXT_FRAME_BYTES": "text_frame_bytes",
-    "WASTED_FRAMES_PER_SOCKET": "wasted_frames_per_socket",
+    "WASTED_FRAMES_PER_HOUR": "wasted_frames_per_hour",
     "ROTATIONS_PER_SOCKET": "rotations_per_socket",
 }
 RETENTION_VARS = {

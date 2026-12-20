@@ -98,7 +98,7 @@ def test_an_oversized_text_frame_answers_bad_frame_and_closes() -> None:
 
 
 def test_a_socket_of_ignored_frames_is_closed_past_the_budget() -> None:
-    rig, core = core_with(wasted_frames_per_socket=3)
+    rig, core = core_with(wasted_frames_per_hour=3)
 
     async def work() -> None:
         epoch = await connected(core)
@@ -119,7 +119,7 @@ def test_a_socket_of_ignored_frames_is_closed_past_the_budget() -> None:
     ],
 )
 def test_each_kind_of_wasted_frame_counts(frame: str) -> None:
-    rig, core = core_with(wasted_frames_per_socket=2)
+    rig, core = core_with(wasted_frames_per_hour=2)
 
     async def work() -> None:
         epoch = await connected(core)
@@ -131,7 +131,7 @@ def test_each_kind_of_wasted_frame_counts(frame: str) -> None:
 
 
 def test_an_unknown_binary_stream_counts() -> None:
-    rig, core = core_with(wasted_frames_per_socket=1)
+    rig, core = core_with(wasted_frames_per_hour=1)
 
     async def work() -> None:
         epoch = await connected(core)
@@ -144,7 +144,7 @@ def test_an_unknown_binary_stream_counts() -> None:
 def test_useful_frames_never_count_and_a_new_connect_resets_the_count() -> None:
     from rig import open_get, res
 
-    rig, core = core_with(wasted_frames_per_socket=1)
+    rig, core = core_with(wasted_frames_per_hour=1)
 
     async def work() -> None:
         epoch = await connected(core)
@@ -180,7 +180,7 @@ def test_rotating_to_the_stored_secret_writes_nothing() -> None:
 
 
 def test_rotations_are_capped_per_socket() -> None:
-    rig, core = core_with(rotations_per_socket=2, wasted_frames_per_socket=1)
+    rig, core = core_with(rotations_per_socket=2, wasted_frames_per_hour=1)
     secrets = ["9a" * 32, "9b" * 32, "9c" * 32]
 
     async def work() -> None:
@@ -248,7 +248,7 @@ def test_the_limit_vars_are_declared_in_wrangler_toml() -> None:
 
     declared = tomllib.loads((ROOT / "wrangler.toml").read_text())["vars"]
     assert declared["TEXT_FRAME_BYTES"] == LIMITS.text_frame_bytes
-    assert declared["WASTED_FRAMES_PER_SOCKET"] == LIMITS.wasted_frames_per_socket
+    assert declared["WASTED_FRAMES_PER_HOUR"] == LIMITS.wasted_frames_per_hour
     assert declared["ROTATIONS_PER_SOCKET"] == LIMITS.rotations_per_socket
 
 
@@ -479,3 +479,26 @@ def test_a_query_with_a_question_mark_passes_the_relays_own_frame_check() -> Non
     assert validate_frame(frame) == []
     bad = json.loads(frames.req(1, "GET", "/a", "?a=1", {}, "203.0.113.7"))
     assert validate_frame(bad) != []
+
+
+def test_the_waste_budget_is_per_hour_not_per_socket_lifetime() -> None:
+    from rig import connect_headers
+
+    now = [1000.0]
+    rig = Rig(Settings(limits=replace(DEFAULT_LIMITS, wasted_frames_per_hour=200)))
+    core = rig.core(clock=lambda: now[0])
+
+    async def work() -> None:
+        epoch = await connected(core)
+        for _ in range(200):  # 200 spread over more than an hour
+            now[0] += 20
+            assert not closes(core.on_text(text(type="future"), epoch))
+        assert now[0] - 1000.0 > 3600
+        now[0] += 3601
+        for _ in range(200):  # a fresh hour, 200 more
+            now[0] += 1
+            assert not closes(core.on_text(text(type="future"), epoch))
+        assert closes(core.on_text(text(type="future"), epoch))  # the 201st inside the hour
+        assert (await core.connect(connect_headers(), TODAY)).refused is None
+
+    rig_run(rig, work)
