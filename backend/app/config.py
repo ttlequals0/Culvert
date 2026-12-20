@@ -1,4 +1,4 @@
-"""Defaults agreed in docs/design.md. A deployment overrides them with Worker vars."""
+"""Defaults documented in docs/environment-variables.md. A deployment overrides them with Worker vars."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace

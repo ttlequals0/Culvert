@@ -32,7 +32,7 @@ new_sqlite_classes = ["Relay"]
 crons = ["7 * * * *"]
 
 # Limits, retention, quotas and caps. The names match backend/app/config.py, whose defaults apply
-# when a var is unset. The quota defaults are provisional until the load test (design 5.5, OPEN 5b).
+# when a var is unset. The quota defaults are provisional until the load test (docs/design.md, open items).
 #
 # Worker secrets, set with `wrangler secret put` and never written here:
 #   IP_HASH_SECRET  at least 32 characters; registration is refused outside development without it

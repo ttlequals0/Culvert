@@ -1,5 +1,5 @@
 -- One row per registered route token. Only hashes are stored.
--- Later migrations add the remaining columns (design section 5.4) and the other tables.
+-- Later migrations add the remaining columns (see docs/how-it-works.md) and the other tables.
 CREATE TABLE instances (
     token_hash TEXT PRIMARY KEY CHECK (length(token_hash) = 64),
     secret_hash TEXT NOT NULL CHECK (length(secret_hash) = 64),

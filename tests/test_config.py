@@ -1,4 +1,4 @@
-"""Pins the defaults agreed in docs/design.md, so a change to one is deliberate."""
+"""Pins the defaults in docs/environment-variables.md, so a change to one is deliberate."""
 
 import tomllib
 from pathlib import Path

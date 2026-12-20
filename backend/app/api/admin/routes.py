@@ -5,7 +5,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Path
 from fastapi.responses import JSONResponse
 
-from app.api.admin.auth import context, require_admin
+from app.api.admin.auth import context, no_store, require_admin
 from app.api.admin.models import (
     BanEntry,
     BanFromUrlRequest,
@@ -28,7 +28,7 @@ from app.services import admin
 from app.services.admin import AdminContext, BanResult, LimitsChange
 from app.version import __version__
 
-router = APIRouter(dependencies=[Depends(require_admin)])
+router = APIRouter(dependencies=[Depends(no_store), Depends(require_admin)])
 Ctx = Annotated[AdminContext, Depends(context)]
 Hash = Annotated[str, Path(pattern=r"^[0-9a-f]{64}$")]
 UNAUTHORIZED: dict[int | str, dict[str, Any]] = {401: {"model": Problem}}

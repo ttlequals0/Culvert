@@ -1,0 +1,51 @@
+# Limitations
+
+[< Docs index](README.md) | [Project README](../README.md)
+
+## Contents
+
+- [Scope](#scope)
+- [Free-plan caps](#free-plan-caps)
+- [Known gaps](#known-gaps)
+
+## Scope
+
+- The relay operator and Cloudflare can see relayed traffic in transit ([security.md](security.md#what-can-see-traffic)).
+- The instance must be online. An offline instance answers 503, because the relay keeps no feed copy.
+- Resetting the address, or changing the relay hostname, breaks every remote subscription.
+- A subscription moved between local and remote must be re-added in the podcast app.
+- Limits are best effort. An object evicted mid-stream loses that stream's counts, and a frame in flight can pass the byte limit by one chunk.
+- The relay serves only feeds, audio, artwork, transcripts, chapters and the OPML export, with GET and HEAD. It has no accounts and no sign-up.
+
+## Free-plan caps
+
+As understood from Cloudflare's published limits. Check them against the current limits before relying on them. They apply to the whole account, so exhausting one takes the relay down for everyone until the daily reset, and they are shared with every other Worker on the account, such as AdSieve. There is no bill.
+
+| Cap | Free plan, per day |
+|---|---|
+| [Durable Object](glossary.md#durable-object) requests | 100,000. Incoming WebSocket frames bill 20 to 1. Each alarm counts as one. |
+| Durable Object duration | 13,000 GB-s, billed at a flat 128 MB. About 28 hours of active relaying across all instances. |
+| Durable Object storage rows written | 100,000. Each `put`, delete and `setAlarm` is one row. |
+| [D1](glossary.md#d1) rows written | 100,000 |
+| D1 rows read | 5 million. Each [listener](glossary.md#listener) request reads two: the instance row and the [kill switch](glossary.md#kill-switch) row. |
+| Worker requests | 100,000. Listener requests, connects and admin calls all count. |
+| Cron triggers | 5 per account. Culvert uses one. |
+
+- A connected, idle instance costs nothing while [hibernated](glossary.md#hibernation).
+- Workers do not limit response body size, so an episode of any size streams through. The 100 MB limit applies to request bodies only. A WebSocket message may be up to 32 MiB, and frames here are 256 KiB.
+- Moving to a paid plan needs no code or URL change ([configuration.md](configuration.md#moving-to-a-paid-plan)).
+- Cloudflare enforces its terms per account, and its large-file exemption is written around content hosted on Cloudflare, so passing audio through a Worker from an outside origin is not clearly covered ([design.md](design.md#access-and-hosting)).
+
+## Known gaps
+
+- There is no live socket count. The admin health route reports instances seen today.
+- The kill switch does not close open sockets. Their requests are refused at the Worker, and the sockets close when the instance disconnects.
+- Clearing the `KILL_SWITCH` var needs a deploy. Clearing the runtime flag does not.
+- A webhook event that fails delivery is not retried, so a receiver that was down loses that cap level's notice for the day.
+- Metrics and health counts lag by up to `FLUSH_INTERVAL_S` and are estimates. A 404, 410 or ban answered by the Worker is not counted.
+- A ban has no reset time, yet its 429 carries the seconds to the next UTC midnight, so a banned instance retries once a day.
+- A D1 error answers 503 with `Retry-After: 30`. How an app or MinusPod reacts is untested.
+- Only the deploy health check catches a `CHUNK_BYTES` or `ACK_EVERY_BYTES` above `WINDOW_BYTES`, which fails every request.
+- Losing the D1 `bans` table lifts every ban.
+- A redeploy and an evicted object end sockets with no close frame, so apps must reconnect on an abnormal close.
+- Pocket Casts publishes no URL length limit and has a known problem with long private feed URLs. Remote URLs stay under 255 characters ([how it works](how-it-works.md#remote-urls)).

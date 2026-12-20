@@ -60,7 +60,12 @@
             "description": "Switching protocols."
           },
           "400": {
-            "description": "A header is missing, or the token or secret is not 64 lowercase hex characters."
+            "description": "A header is missing, or the token or secret is not 64 lowercase hex characters, or the request is not a WebSocket upgrade. No X-Culvert.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              }
+            }
           },
           "401": {
             "description": "The secret does not match the registered hash.",
@@ -79,6 +84,9 @@
                     "origin_error"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
@@ -99,6 +107,9 @@
                     "origin_error"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
@@ -119,11 +130,14 @@
                     "origin_error"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
           "429": {
-            "description": "Banned, over a limit, registration rate limited, or the operator's kill switch is on.",
+            "description": "Banned, over a limit, registration rate limited, or the operator's kill switch is on. The `KILL_SWITCH` var is checked before anything else, and the runtime flag after the header check.",
             "headers": {
               "X-Culvert": {
                 "description": "Set on the relay's own failures only.",
@@ -145,6 +159,9 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
@@ -156,8 +173,20 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
+          },
+          "308": {
+            "$ref": "#/components/responses/HttpsRequired"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         }
       }
@@ -571,7 +600,7 @@
             }
           },
           "404": {
-            "description": "The token has no registration. Answered by the Worker.",
+            "description": "The path is not `/r/<64 hex>/<more>`, or the token has no registration. Answered by the Worker.",
             "headers": {
               "X-Content-Type-Options": {
                 "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
@@ -590,11 +619,14 @@
                     "default-src 'none'; sandbox"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
           "405": {
-            "description": "Method other than GET or HEAD.",
+            "description": "A method other than GET or HEAD on a listener path.",
             "headers": {
               "X-Content-Type-Options": {
                 "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
@@ -613,6 +645,9 @@
                     "default-src 'none'; sandbox"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
@@ -651,6 +686,9 @@
                     "default-src 'none'; sandbox"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
@@ -695,6 +733,9 @@
                     "default-src 'none'; sandbox"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
@@ -733,6 +774,9 @@
                     "default-src 'none'; sandbox"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
@@ -777,6 +821,12 @@
                     "default-src 'none'; sandbox"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store` when the relay answered (offline, database failure). The origin's own value when the origin sent the 503.",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -815,6 +865,9 @@
                     "default-src 'none'; sandbox"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
@@ -912,6 +965,12 @@
                 }
               }
             }
+          },
+          "308": {
+            "$ref": "#/components/responses/HttpsRequired"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         }
       },
@@ -1323,7 +1382,7 @@
             }
           },
           "404": {
-            "description": "The token has no registration. Answered by the Worker.",
+            "description": "The path is not `/r/<64 hex>/<more>`, or the token has no registration. Answered by the Worker.",
             "headers": {
               "X-Content-Type-Options": {
                 "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
@@ -1342,11 +1401,14 @@
                     "default-src 'none'; sandbox"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
           "405": {
-            "description": "Method other than GET or HEAD.",
+            "description": "A method other than GET or HEAD on a listener path.",
             "headers": {
               "X-Content-Type-Options": {
                 "description": "Always `nosniff`. Set by the relay on every response, never taken from the origin.",
@@ -1365,6 +1427,9 @@
                     "default-src 'none'; sandbox"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
@@ -1403,6 +1468,9 @@
                     "default-src 'none'; sandbox"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
@@ -1447,6 +1515,9 @@
                     "default-src 'none'; sandbox"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
@@ -1485,6 +1556,9 @@
                     "default-src 'none'; sandbox"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
@@ -1529,6 +1603,12 @@
                     "default-src 'none'; sandbox"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store` when the relay answered (offline, database failure). The origin's own value when the origin sent the 503.",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -1567,6 +1647,9 @@
                     "default-src 'none'; sandbox"
                   ]
                 }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
               }
             }
           },
@@ -1664,6 +1747,12 @@
                 }
               }
             }
+          },
+          "308": {
+            "$ref": "#/components/responses/HttpsRequired"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         }
       }
@@ -1682,8 +1771,37 @@
                 }
               }
             }
+          },
+          "308": {
+            "$ref": "#/components/responses/HttpsRequired"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
-        }
+        },
+        "description": "Answered by the Worker, with no token. Keeps answering while the kill switch is on."
+      },
+      "head": {
+        "operationId": "contract_head",
+        "summary": "Contract version and public limits (HEAD)",
+        "responses": {
+          "200": {
+            "description": "The contract."
+          },
+          "308": {
+            "$ref": "#/components/responses/HttpsRequired"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "description": "Answered by the Worker, with no token. Keeps answering while the kill switch is on."
       }
     },
     "/v1/health": {
@@ -1700,8 +1818,37 @@
                 }
               }
             }
+          },
+          "308": {
+            "$ref": "#/components/responses/HttpsRequired"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
-        }
+        },
+        "description": "Answered by the Worker, with no token. Keeps answering while the kill switch is on."
+      },
+      "head": {
+        "operationId": "health_head",
+        "summary": "Liveness (HEAD)",
+        "responses": {
+          "200": {
+            "description": "The relay is up."
+          },
+          "308": {
+            "$ref": "#/components/responses/HttpsRequired"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundMethod"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "description": "Answered by the Worker, with no token. Keeps answering while the kill switch is on."
       }
     }
   },
@@ -1797,6 +1944,88 @@
             "examples": [
               1
             ]
+          }
+        }
+      }
+    },
+    "headers": {
+      "CacheControlNoStore": {
+        "description": "`no-store` on every answer the relay builds itself. A response the origin sent keeps the origin's own Cache-Control.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "no-store"
+          ]
+        }
+      },
+      "Location": {
+        "description": "The same URL over https.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "XContentTypeOptions": {
+        "description": "Always `nosniff`. Set by the relay on every listener response, never taken from the origin.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "nosniff"
+          ]
+        }
+      },
+      "ContentSecurityPolicy": {
+        "description": "Always `default-src 'none'; sandbox`. Set by the relay on every listener response, never taken from the origin.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "default-src 'none'; sandbox"
+          ]
+        }
+      }
+    },
+    "responses": {
+      "HttpsRequired": {
+        "description": "A plain `http` request while `ENVIRONMENT` is `production`. Answered before any lookup, with no body, on every route.",
+        "headers": {
+          "Location": {
+            "$ref": "#/components/headers/Location"
+          },
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControlNoStore"
+          },
+          "X-Content-Type-Options": {
+            "$ref": "#/components/headers/XContentTypeOptions"
+          },
+          "Content-Security-Policy": {
+            "$ref": "#/components/headers/ContentSecurityPolicy"
+          }
+        }
+      },
+      "InternalError": {
+        "description": "An unexpected failure. Nothing leaves the Worker as an exception: it is logged by class name and answered 500 with no body and no X-Culvert.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControlNoStore"
+          },
+          "X-Content-Type-Options": {
+            "$ref": "#/components/headers/XContentTypeOptions"
+          },
+          "Content-Security-Policy": {
+            "$ref": "#/components/headers/ContentSecurityPolicy"
+          }
+        }
+      },
+      "NotFoundMethod": {
+        "description": "A method this path does not serve. Only GET (connect) or GET and HEAD (contract, health) are answered. Answered by the Worker, no body.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControlNoStore"
+          },
+          "X-Content-Type-Options": {
+            "$ref": "#/components/headers/XContentTypeOptions"
+          },
+          "Content-Security-Policy": {
+            "$ref": "#/components/headers/ContentSecurityPolicy"
           }
         }
       }

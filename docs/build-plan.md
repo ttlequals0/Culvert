@@ -1,10 +1,32 @@
 # Culvert build plan
 
-The order of work for both repositories: Culvert (the relay) and MinusPod (the app). The design is in `docs/design.md`.
+[< Docs index](README.md) | [Project README](../README.md)
+
+The order of work for both repositories: Culvert (the relay) and MinusPod (the app). The decisions are in [design.md](design.md) and the current state is in [status.md](status.md).
 
 Task IDs: `C-` is work in the Culvert repo, `M-` is work in the MinusPod repo.
 
 Culvert work merges in stages, one pull request per phase (0, 1, 2, 4, 6, 8), so the deployed Worker always equals main. A `deploy` job on main (C-1.9) does every deploy, and nothing is deployed from a branch. The contract from phase 0 lives in Culvert, and MinusPod vendors `contract/fixtures` pinned to a Culvert commit on main. The MinusPod side is one draft pull request on a feature branch, and it merges at phase 9.
+
+## Task status
+
+Nothing is deployed. `C-` rows are checked against this repository. `M-` rows live in the MinusPod repository and are not verified here, except where noted.
+
+| Tasks | State |
+|---|---|
+| C-0.1 to C-0.4 | Done |
+| C-1.1 to C-1.3, C-1.5, C-1.7 to C-1.9 | Done in code and tests. The deploy job has never run. |
+| C-1.4 | Done locally: a 100 MiB file arrived byte for byte in 6.04 s. Not run on Cloudflare. |
+| C-1.6 | Open: the zone script is written and has never run against a zone, and nothing is deployed. |
+| C-2.1 | Done: `scripts/load_instance.py` ([status.md](status.md#before-the-load-test)) |
+| C-2.2, C-2.3 | Open until the first deployment |
+| C-4.1 to C-4.6 | Done |
+| C-6.1 to C-6.12 | Done |
+| C-8.1 to C-8.4 | Written. The privacy claims are re-checked against the code before beta. |
+| M-0.1, M-0.2 | The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identical to `main`. |
+| M-7.8 to M-7.12 | Written and never compiled or run. |
+| M-5.7, M-7.13, M-7.14 | Shipped in MinusPod 2.104.31 |
+| B-9.1 to B-9.5 | Open: they need a deployed relay |
 
 ## Order and dependencies
 
@@ -15,7 +37,7 @@ Culvert work merges in stages, one pull request per phase (0, 1, 2, 4, 6, 8), so
                                                                                    └──> 5 Remote address ──> 7 App UI ──┘
 ```
 
-- Phases 1 and 3 can run in parallel once phase 0 is done, which is what the contract is for.
+- Phases 1 and 3 can run in parallel once phase 0 is done.
 - Phases 5 and 6 can run in parallel.
 - Phase 2 is a measurement. It changes the plan only if it fails.
 
@@ -25,8 +47,8 @@ Both sides build against the same fixtures.
 
 | ID | Task | Where | Done when |
 |---|---|---|---|
-| C-0.1 | Frame specification: types, fields, error codes, limits | `contract/protocol.md` | Every frame in design section 4.2 has a field table and an example |
-| C-0.2 | HTTP contract for `/v1/connect`, `/r/...`, `/v1/contract`, `/v1/health` | `contract/openapi.json` | Statuses and `X-Culvert` headers from design section 4.6 are all present |
+| C-0.1 | Frame specification: types, fields, error codes, limits | `contract/protocol.md` | Every frame in the frame list has a field table and an example |
+| C-0.2 | HTTP contract for `/v1/connect`, `/r/...`, `/v1/contract`, `/v1/health` | `contract/openapi.json` | Every status and `X-Culvert` header in the listener responses table is present |
 | C-0.3 | Fixtures: exchanges written by hand from the frame specification for connect, one GET, HEAD, range, 304, origin 503, cancel, rotate, each failure | `contract/fixtures/` | Each fixture is a JSON transcript plus any binary frames |
 | C-0.4 | Contract version `0.1.0` and its rule | `contract/README.md` | Version is stated once and tested |
 | M-0.1 | Vendor `contract/fixtures` into `tests/fixtures/culvert` with the Culvert commit SHA (on main) recorded beside it, as AdSieve's are; fake relay that replays them | `tests/fixtures/culvert`, `tests/helper_fake_culvert.py` | A test connects to the fake and completes the connect fixture; a contract change is re-vendored in step |
@@ -46,7 +68,7 @@ One episode from a test instance to a podcast app.
 | C-1.6 | Deploy to `culvert.minuspod.app` through the C-1.9 job; the deploy creates the custom domain from `routes` in `wrangler.toml`. A script adds the Cache Rule and turns on "Always Use HTTPS" | `scripts/zone_setup.py`, `wrangler.toml` | Hostname serves `/v1/health`, and a plain `http://` request is redirected |
 | C-1.7 | Smoke test against a local Worker, in CI | `scripts/smoke_worker.py` | CI runs it on every pull request |
 | C-1.8 | D1 `instances` table: migration, the write at registration, and the Worker lookup of the token hash on each listener request | `migrations/`, `backend/entry.py`, `backend/app/core/relay_object.py` | An unknown token answers 404 and a tombstoned one 410, without waking a Durable Object |
-| C-1.9 | `deploy` job on a push to main, after the checks and the Worker smoke test: deploy, check the deployed version, roll back on failure, as in AdSieve. Cloudflare token and account ID are repository secrets. | `.github/workflows/main.yml` | A merge to main deploys; a failed version check rolls back; nothing deploys from a branch |
+| C-1.9 | `deploy` job on a push to main or a manual run on main, after the checks and the Worker smoke test: deploy, check the deployed version, roll back on failure, as in AdSieve. Cloudflare token and account ID are repository secrets. | `.github/workflows/main.yml` | A merge to main deploys; a failed version check rolls back; nothing deploys from a branch |
 
 Rules that apply from this phase on: audio bytes are never turned into Python objects, and the listener path imports only the standard library.
 
@@ -56,7 +78,7 @@ Rules that apply from this phase on: audio bytes are never turned into Python ob
 |---|---|---|---|
 | C-2.1 | Stand-in instance: a script that connects and serves a file | `scripts/load_instance.py` | Serves fixtures and a large file through the deployed relay |
 | C-2.2 | Measure CPU per frame, wake delay after idle, D1 lookup latency, one large episode, eight streams, a slow listener | deployed relay | Numbers recorded |
-| C-2.3 | Write up results and one day of realistic use against the free caps | `docs/status.md` | Pass criteria from design section 9 are each marked met or not |
+| C-2.3 | Write up results and one day of realistic use against the free caps | `docs/status.md` | The pass criteria in [design.md](design.md#decisions) are each marked met or not |
 
 If a criterion is not met, stop and choose a fallback before phase 4.
 
@@ -148,10 +170,10 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 
 | ID | Task | Where |
 |---|---|---|
-| C-8.1 | Privacy statement with the four points, every claim checked against the code before beta | `docs/privacy.md` |
-| C-8.2 | Operations: the deploy job, `scripts/zone_setup.py` (Cache Rule, "Always Use HTTPS"; the custom domain comes from `routes` in `wrangler.toml`), vars, secrets, admin token | [`docs/operations.md`](operations.md) |
-| C-8.3 | Development, admin API, status | [`docs/operations.md`](operations.md), [`docs/status.md`](status.md) |
-| C-8.4 | Acceptable-use statement and how a complaint is handled | `docs/acceptable-use.md` |
+| C-8.1 | Privacy statement with the four points, every claim checked against the code before beta | [`docs/privacy.md`](privacy.md) |
+| C-8.2 | Installation and deployment: the deploy job, `scripts/zone_setup.py` (Cache Rule, "Always Use HTTPS"; the custom domain comes from `routes` in `wrangler.toml`), vars, secrets, admin token | [`docs/installation.md`](installation.md), [`docs/DEPLOYMENT.md`](DEPLOYMENT.md), [`docs/environment-variables.md`](environment-variables.md) |
+| C-8.3 | Development, admin API, operations, status | [`docs/CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/api.md`](api.md), [`docs/operations.md`](operations.md), [`docs/status.md`](status.md) |
+| C-8.4 | Acceptable-use statement and how a complaint is handled | [`docs/acceptable-use.md`](acceptable-use.md) |
 | M-8.1 | New page | `docs/culvert.md` |
 | M-8.2 | Updates | `security-and-storage.md`, `feeds-and-usage.md`, `environment-variables.md`, `installation.md`, `feature-index.md`, `limitations.md` |
 | M-8.3 | Release notes: default-on feed keys as its own line | `CHANGELOG.md` |

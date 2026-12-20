@@ -1,34 +1,34 @@
 # Privacy and retention
 
-This page says what the relay can see, what it keeps and for how long. The reasons are in [design.md](design.md).
+[< Docs index](README.md) | [Project README](../README.md)
 
-Culvert is not deployed yet. This is how the service is designed to behave.
+This page says what the relay can see, what it keeps and for how long. The technical side is in [security.md](security.md). Culvert is not deployed yet, so this is how the service is designed to behave.
 
 ## In short
 
 1. The relay stores no content and caches nothing.
-2. Its logs carry no server or listener identifiers.
+2. Its logs carry no server or [listener](glossary.md#listener) identifiers.
 3. It keeps request and byte totals for each server, under a hash, to enforce limits. They are dropped after 30 days.
 4. Relayed traffic is visible in transit to the relay operator and to Cloudflare. It is encrypted on both hops, but it is not encrypted end to end.
 
 ## What the relay can see
 
-TLS ends at Cloudflare, so the Worker handles each request and response in the clear as it passes through. That includes the feed, the audio, the feed key in the address, and the listener's IP address and user agent.
+TLS ends at Cloudflare, so the Worker handles each request and response in the clear as it passes through. That includes the feed, the audio, the [feed key](glossary.md#feed-key) in the address, and the listener's IP address and user agent.
 
 The relay passes the listener's IP address and user agent on to your MinusPod server, which uses them for rate limits, Download History and its user agent blocklist. The relay itself stores and logs neither.
 
-Show names are not in remote addresses. Each show's slug is replaced by a hash made with a key that never leaves your server. That keeps show names out of addresses and anything that records addresses. The relay still passes the feed itself, so show names are visible to it in the traffic.
+Show names are not in remote addresses: each slug is replaced by a hash made with a [show-name key](glossary.md#show-name-key) that never leaves your server. The relay still passes the feed itself, so it can see show names in the traffic.
 
 ## What the relay stores
 
-For each server, in its own Durable Object:
+For each server, in its own [Durable Object](glossary.md#durable-object):
 
 - a hash of the address's token and a hash of the server's secret
 - whether the address is banned or expired
 - a salted hash of the address the server last connected from, and any limit overrides
 - when the server was last connected, and counters for the current window
 
-In a D1 database, for the admin routes and to check that an address is registered:
+In a [D1](glossary.md#d1) database, for the admin routes and to check that an address is registered:
 
 | Table | What it holds |
 |---|---|
@@ -36,7 +36,7 @@ In a D1 database, for the admin routes and to check that an address is registere
 | `instances` | token hash, secret hash, registration day, last-connected day, a salted hash of the address the server registered from, a salted hash of the address it last connected from, any limit overrides, whether the address is banned, whether it has expired and the day it did |
 | `bans` | a token hash or an IP hash, a reason, a date |
 
-The IP hash is salted, and an IPv6 address is cut to its /48 before hashing.
+The IP hash is salted, and an IPv6 address is cut to its /48 before hashing. A [tombstone](glossary.md#tombstone) is the record of an expired address.
 
 D1 also holds a small table of totals for the whole relay, such as how many requests failed with each kind of error on a day and how many operator notices were sent in an hour. None of it refers to a server.
 
@@ -50,7 +50,7 @@ D1 also holds a small table of totals for the whole relay, such as how many requ
 
 ## Logs
 
-The Worker turns Cloudflare's per-request invocation logs and traces off. Its own log lines hold an hour-rounded timestamp, the kind of route, the status, the byte count and an error class. They never hold a path, a query string, a token, a token hash, a listener IP address, a user agent or a range.
+The Worker turns Cloudflare's per-request invocation logs and traces off, and a test pins that setting in `wrangler.toml`. Its own log lines hold an hour-rounded timestamp, the kind of route, the status, the byte count and an error class. They never hold a path, a query string, a token, a token hash, a listener IP address, a user agent or a range.
 
 Cloudflare keeps its own aggregate analytics for the zone, which the project does not control.
 
@@ -60,10 +60,10 @@ Cloudflare keeps its own aggregate analytics for the zone, which the project doe
 |---|---|
 | Daily usage totals | 30 days |
 | A server's registration | Until the server has not connected for 90 days |
-| An expired address | A hash stays, so the address cannot be claimed by someone else |
+| An expired address | A hash and a tombstone stay, so nobody else can claim the address. Its secret hash and network hashes are dropped. An operator can set a limit on how long tombstones are kept. |
 | Bans | Until lifted |
 
-Someone running their own relay can change the periods.
+Someone running their own relay can change the periods ([environment-variables.md](environment-variables.md)).
 
 ## Your own server
 
@@ -72,5 +72,3 @@ The values that make up your address are created by your MinusPod server and sto
 ## Complaints
 
 See [Acceptable use](acceptable-use.md).
-
-[Back to the README](../README.md)

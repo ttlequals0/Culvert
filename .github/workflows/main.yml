@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -72,8 +73,9 @@ jobs:
     name: Migrate and deploy
     environment: production
     needs: [checks, smoke, lock]
-    # CULVERT_DEPLOY_ENABLED stays unset until the database, secrets and zone are set up (migrations/README.md).
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CULVERT_DEPLOY_ENABLED == 'true'
+    # CULVERT_DEPLOY_ENABLED stays unset until the database, secrets and zone are set up (docs/installation.md).
+    # A manual run (Actions > CI > Run workflow) deploys main only.
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.CULVERT_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

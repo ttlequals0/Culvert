@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import HTTPBearer
 
 from app.services.admin import AdminContext
@@ -24,3 +24,8 @@ async def require_admin(
 ) -> None:
     if not admin_token_ok(request.headers.get("authorization"), ctx.secrets.admin_token):
         raise HTTPException(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+
+
+async def no_store(response: Response) -> None:
+    """Mark every admin answer that a route returns as not cacheable."""
+    response.headers["Cache-Control"] = "no-store"
