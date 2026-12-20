@@ -41,7 +41,7 @@ An unseen token registers on its first authenticated connect (trust on first use
 | 4002 | relay | Banned or over a limit. Sent when the instance passes its daily byte limit mid-stream, when its last open stream ends over the daily request limit, and when an operator bans it or lowers a limit it has already passed. A connect right after gets 429. |
 | 4003 | relay | Protocol error, sent after an `err` frame with no `id`. |
 | 4004 | relay | The address expired while the socket was open: the relay's record of it was marked expired by an operator, and the daily check found out. An instance that is connected is never idle, so the idle period alone never sends this. A connect right after gets 410. |
-| 4005 | relay | Unresponsive: the app was told to ping, did, and then sent no `ping` for the stale limit. Sent when a listener request finds the socket silent for longer than that. The listener gets 503 `offline` at once. The app reconnects with backoff. |
+| 4005 | relay | Unresponsive: the app had been sending `ping` and then sent none for the stale limit. Sent when a listener request finds the socket silent for longer than that. The listener gets 503 `offline` at once. The app reconnects with backoff. |
 
 ## Keepalive
 
@@ -54,8 +54,8 @@ A control-frame ping proves the connection to the edge, not that the app is stil
 The `ready` frame may carry `heartbeat`, an object with `intervalSeconds`. When it is present, the app sends the text frame `ping` (exactly those 4 bytes, not JSON) every `intervalSeconds`. The platform answers each one with the text frame `pong`, again without waking the object, and records when it did.
 
 - The app MUST NOT send `ping` unless `ready.heartbeat` was present.
-- The relay MUST tolerate an app that never pings. A socket that has never been answered a `ping` is not judged by the heartbeat.
-- A listener request that finds a socket whose last `pong` is older than the stale limit (3 times `intervalSeconds`, 60 seconds by default) treats the instance as offline: it closes that socket with 4005 and answers the listener 503 `offline` without waiting. A socket that has not been answered yet is not judged, so a new connection has time to send its first `ping`.
+- The relay MUST tolerate an app that never pings. A socket that has never been answered a `ping` is not checked by the heartbeat.
+- A listener request that finds a socket whose last `pong` is older than the stale limit (3 times `intervalSeconds`, 60 seconds by default) treats the instance as offline: it closes that socket with 4005 and answers the listener 503 `offline` without waiting. A socket that has not been answered yet is not checked, so a new connection has time to send its first `ping`.
 - The app may treat a missing `pong` as a dead socket and reconnect. The stale limit is a relay setting and is not reported in `ready`.
 
 ## Frames
