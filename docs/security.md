@@ -1,0 +1,64 @@
+# Security
+
+[< Docs index](README.md) | [Project README](../README.md)
+
+The trust model, what the relay and Cloudflare can see, and how secrets and stores are protected. What is stored and for how long is promised in [privacy.md](privacy.md).
+
+## Contents
+
+- [Trust model](#trust-model)
+- [What can see traffic](#what-can-see-traffic)
+- [Secrets and hashes](#secrets-and-hashes)
+- [Stores and which one wins](#stores-and-which-one-wins)
+- [Hardening](#hardening)
+- [Rules the code keeps](#rules-the-code-keeps)
+
+## Trust model
+
+- Whoever holds the [route token](glossary.md#route-token) can fetch feeds, so a remote URL is for the person who runs the server. A [feed key](glossary.md#feed-key) is still required, and a request without a valid key is refused by MinusPod before any processing starts.
+- The relay serves only what a podcast app fetches, with GET and HEAD. It gives no access to the MinusPod web UI or API.
+- The first authenticated connect for a token wins ([registration](how-it-works.md#registration)). Only the holder of the [instance secret](glossary.md#instance-secret) can reconnect, and an expired address is [tombstoned](glossary.md#tombstone) so an old feed URL cannot be claimed.
+- Limits are best effort: a new address is free to register, with the network hash as the backstop.
+
+## What can see traffic
+
+Culvert does not hide traffic from the relay operator. TLS terminates at Cloudflare, so the operator and Cloudflare can see relayed traffic in transit: the feed, audio, the feed key in the address and the [listener](glossary.md#listener)'s IP address and user agent. It is encrypted on both hops and not end to end.
+
+The relay passes the listener's IP and user agent to MinusPod, which uses them for feed rate limits, Download History and its user agent blocklist. The relay stores and logs neither. The show-name hash keeps show names out of URLs, URL logs and vendor URL lists, but the relay still passes the RSS, so it can see the show in transit.
+
+## Secrets and hashes
+
+- Only `sha256` hashes of the route token and instance secret are stored. A network is stored only as an HMAC under `IP_HASH_SECRET`, with an IPv6 address cut to its /48 (the AdSieve rule). The AdSieve instance ID is not reused, so pattern submissions cannot be linked to listening traffic.
+- The [show-name key](glossary.md#show-name-key) never leaves MinusPod. The route token is not used as a key, because it is public and show names could be guessed and confirmed.
+- MinusPod keeps all three values encrypted in its settings table, so a database backup holds them. Restoring with the saved encryption key brings back the same URLs.
+- Worker secrets are never part of settings, so a settings value cannot leak one. A secret under 32 characters counts as unset ([environment-variables.md](environment-variables.md#secrets)).
+- The admin token and signatures are compared in constant time.
+
+## Stores and which one wins
+
+| Store | Wins for |
+|---|---|
+| [Durable Object](glossary.md#durable-object) storage, one per instance | The secret hash and the registration day |
+| [D1](glossary.md#d1) `instances` | Bans and overrides set by an operator. The Worker reads it on every listener request. |
+| D1 `bans` | Bans |
+| D1 `relay_settings` | The runtime [kill switch](glossary.md#kill-switch) |
+| D1 `usage`, `relay_counters` | Nothing. Reporting only. |
+
+A tombstone in either store wins over its absence in the other, because it only makes the relay stricter. What is lost with each store is in [operations.md](operations.md#recovering-from-data-loss).
+
+## Hardening
+
+- Every listener response, the origin's and the relay's own, carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`. All instances share one origin, so none may serve markup or script there. An origin cannot send either header, because neither is in the returned allowlist.
+- The relay's own answers carry `Cache-Control: no-store`.
+- A plain `http` request is answered 308 in production.
+- Invocation logs and traces are off, because they store headers and client addresses.
+- The webhook sender does not follow redirects. Ban reasons cannot hold an address or a long hex value, and the ban route never echoes its input.
+- No exception leaves the Worker or an object: it is logged by class name and answered 500.
+- The listener path, the socket handler and the Durable Object import only the standard library. FastAPI loads only after an admin request is authorized.
+
+## Rules the code keeps
+
+- Never stored: route token, instance secret, show-name key, paths, slug hashes, query strings, feed keys, listener IPs, user agents, show or episode identifiers.
+- Never logged: path, query, token, token hash, listener IP, user agent, range values.
+- No D1 write on a request path.
+- Tests fail if a forbidden field is logged, if the Workers Cache API is called, or if the listener path imports FastAPI.

@@ -22,7 +22,11 @@ has its own version, in `contract/README.md`.
 - A connect that fails after the socket was accepted now closes that socket with 1011, so the app reconnects instead of waiting on a socket that never got its ready frame.
 - The operator webhook does not follow redirects, treats a 3xx as a failed delivery and gives up after 10 seconds.
 - Lifting a token ban keeps the instance flagged while a network ban still covers its last network.
-- The rollback script refuses an output value with a line break, and the deploy job runs in a `production` environment, whose setup is in `docs/operations.md`.
+- The rollback script refuses an output value with a line break, and the deploy job runs in a `production` environment, whose setup is in `docs/installation.md`.
+
+### Changed
+
+- The documentation follows the MinusPod layout: an index, how it works, installation, deployment, configuration, environment variables, API, security, troubleshooting, limitations, releasing, contributing and a glossary. `contract/openapi.json` and `contract/admin-openapi.json` now describe the 308 to https, the 500 `internal_error`, `Cache-Control: no-store` and every public route's methods.
 
 ### Fixed
 

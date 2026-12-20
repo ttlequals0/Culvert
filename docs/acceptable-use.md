@@ -1,5 +1,7 @@
 # Acceptable use
 
+[< Docs index](README.md) | [Project README](../README.md)
+
 This covers the relay the project runs at `culvert.minuspod.app`. Someone who runs their own relay sets their own rules.
 
 Culvert is not deployed yet. These rules apply once it is.
@@ -13,7 +15,7 @@ Culvert gives your own MinusPod server a public feed address, so podcast apps th
 
 ## What is not allowed
 
-- Sharing a remote feed address publicly, or handing it out for others to subscribe to. An address is for the person who runs the server and for the people they have deliberately given a feed key to.
+- Sharing a remote feed address publicly, or handing it out for others to subscribe to. An address is for the person who runs the server and for the people they have deliberately given a [feed key](glossary.md#feed-key) to.
 - Using the relay to distribute content you have no right to distribute.
 - Trying to use the relay for anything other than podcast feeds. It serves only what a podcast app fetches, and refuses everything else.
 - Registering addresses in bulk, or working around a limit or a ban.
@@ -36,6 +38,4 @@ What the maintainer can and cannot do:
 
 ## Your own relay
 
-The relay is open source. If these rules do not fit, you can deploy your own and point MinusPod at it. See the [design](design.md), section 5.10.
-
-[Back to the README](../README.md)
+The relay is open source. If these rules do not fit, you can deploy your own and point MinusPod at it. See [installation](installation.md#run-your-own-relay-for-minuspod).

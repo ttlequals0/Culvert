@@ -1,8 +1,8 @@
 # Wire protocol, version 1
 
-Contract version: see [README.md](README.md). This file specifies what crosses the WebSocket between a MinusPod instance (the app) and the relay. [openapi.json](openapi.json) covers the HTTP routes and [fixtures/](fixtures/) holds one transcript per scenario. The design and its reasons are in [docs/design.md](../docs/design.md), section 4.
+Contract version: see [README.md](README.md). This file specifies what crosses the WebSocket between a MinusPod instance (the app) and the relay. [openapi.json](openapi.json) covers the HTTP routes and [fixtures/](fixtures/) holds one transcript per scenario. How the relay behaves is in [docs/how-it-works.md](../docs/how-it-works.md).
 
-In every example the identity values are generated placeholders.
+Terms are defined in the [glossary](../docs/glossary.md). In every example the identity values are generated placeholders.
 
 ## Connect
 
@@ -20,12 +20,13 @@ Outcomes of the upgrade:
 | Status | `X-Culvert` | Meaning |
 |---|---|---|
 | 101 | none | Accepted. The relay then sends `ready`. |
+| 308 | none | A plain `http` request in production. `Location` is the `https` address. |
 | 400 | none | A header is missing, or the token or secret is not 64 lowercase hex characters. |
 | 401 | `secret_rejected` | The secret does not match the registered hash. |
 | 410 | `expired` | The token is tombstoned and can never be registered again. |
 | 426 | `protocol` | The relay does not support the protocol number. |
 | 429 | `limited` | The instance is banned or over a limit, registration from its network is rate limited, or the operator's kill switch is on. The switch is checked first, so it also answers a connect that would have been refused for another reason. `Retry-After` is the seconds to the next UTC midnight for a ban, a daily limit or the registration limit, and a short fixed wait while the kill switch is on. |
-| 5xx | none | The relay cannot serve the connect: a platform failure, a database error, or a relay that is not set up to register instances. A 503 carries `Retry-After`. The app retries with backoff. |
+| 5xx | none | The relay cannot serve the connect: an unexpected failure (500, no body), a database error, or a relay that is not set up to register instances. A 503 carries `Retry-After`. The app retries with backoff. |
 
 An unseen token registers on its first authenticated connect (trust on first use): the relay stores the hash of the secret and answers 101. A later connect for the same token must present the same secret. One socket per token: a new authenticated connect closes the previous socket with 4001.
 
@@ -227,6 +228,8 @@ An `err` from the app with an `id` other than `origin_error`, including a code a
 | Method other than GET or HEAD | 405 | none | |
 | Origin 503, for example JIT processing | 503 | none | The origin's `Retry-After` and body |
 
+The relay's own answers carry `Cache-Control: no-store`. In production a plain `http` request is answered 308 with `Location` set to the `https` address, before any lookup, and an unexpected failure is answered 500 with no body. Both apply to every route.
+
 Every listener response, the origin's and the relay's own, carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`. The relay sets both itself; an origin cannot send either, because neither is in the returned allowlist. All instances share one origin, so no instance may serve markup or script there. Content types and `Content-Disposition` are not restricted.
 
 A socket that drops mid-stream aborts the response, and one that drops or is replaced before `res` answers 503 `offline`. The podcast app resumes with `Range`.
@@ -241,6 +244,9 @@ The relay reports its limits in `ready`. The defaults:
 | `windowBytes` | 4194304 (4 MiB) |
 | `chunkBytes` | 262144 (256 KiB) |
 | `idleExpiryDays` | 90 |
+| Text frame from the app | 65536 bytes (`TEXT_FRAME_BYTES`) |
+| Wasted frames per socket | 200 per hour (`WASTED_FRAMES_PER_HOUR`) |
+| Rotations per socket | 5 (`ROTATIONS_PER_SOCKET`) |
 | Daily requests per instance | 2000, provisional |
 | Daily bytes per instance | 2 GiB, provisional |
 | Registrations per network per day | 5, provisional |
