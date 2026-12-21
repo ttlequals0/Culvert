@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
@@ -45,6 +46,7 @@ NEW_SECRET = "5e4d3c2b" * 8
 UNKNOWN_TOKEN = "e7e7e7e7" * 8
 CLIENT_IP = "203.0.113.7"
 CONNECT_IP = "203.0.113.50"
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 KEY = "key=feedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0de"
 MIB = 1024 * 1024
 SECURITY = {
@@ -373,8 +375,10 @@ async def connect_relay(
         "X-Culvert-Protocol": "1",
         "X-Culvert-Token": token,
         "X-Culvert-Secret": secret,
-        "cf-connecting-ip": ip,
     }
+    # Cloudflare's edge answers 403 (error 1000) to a client that sends this header itself.
+    if urlsplit(ws_base).hostname in LOCAL_HOSTS:
+        headers["cf-connecting-ip"] = ip
     return await connect(
         f"{ws_base}/v1/connect",
         additional_headers=headers,

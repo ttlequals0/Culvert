@@ -55,7 +55,7 @@ The `ready` frame may carry `heartbeat`, an object with `intervalSeconds`. When 
 
 - The app MUST NOT send `ping` unless `ready.heartbeat` was present.
 - The relay MUST tolerate an app that never pings. A socket that has never been answered a `ping` is not checked by the heartbeat.
-- A listener request that finds a socket whose last `pong` is older than the stale limit (3 times `intervalSeconds`, 60 seconds by default) treats the instance as offline: it closes that socket with 4005 and answers the listener 503 `offline` without waiting. A socket that has not been answered yet is not checked, so a new connection has time to send its first `ping`.
+- A listener request that finds a socket whose last `pong` is older than the stale limit (3 times `intervalSeconds`, 60 seconds by default) treats the instance as offline: it closes that socket with 4005 and answers the listener 503 `offline` without waiting. A socket that has not been answered yet is not checked, so a new connection has time to send its first `ping`. A frame of any kind from the app counts as a sign of life just as a `ping` does. A socket that sent a frame within the stale limit is not stale, however old its last `pong` is, so a busy app on a slow uplink is not dropped when its `ping` queues behind body frames.
 - The app may treat a missing `pong` as a dead socket and reconnect. The stale limit is a relay setting and is not reported in `ready`.
 
 ## Frames

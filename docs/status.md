@@ -2,9 +2,9 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-What is built, how far it has been checked, what is measured and what is open. Server version 0.0.5, contract 0.3.0, admin contract 0.1.0.
+What is built, how far it has been checked, what is measured and what is open. Server version 0.0.6 in this repository, contract 0.3.0, admin contract 0.1.0. The checks on the deployed relay below ran against 0.0.5. Facts below are as of 2026-12-21 (UTC).
 
-The official relay is deployed at version 0.0.2 and has served a real feed from one MinusPod instance, fetched with gzip, brotli and no encoding. Most checks below ran on the test suite or on a local `pywrangler dev` Worker (local workerd). Not yet done on the deployed relay: the load measurements (C-2.2, C-2.3), a production smoke test, a rollback, and a podcast app subscribing and playing through the relay end to end. Task order is in [build-plan.md](build-plan.md).
+Two real MinusPod instances have connected and served feeds and audio through it, and Apple Podcasts and a Pocket Casts feed server have fetched through it. Load measurements ran against it on 2026-12-21. Many checks below ran on the test suite or on a local `pywrangler dev` Worker (local workerd). What is still open is under [open items](#open-items). Task order is in [build-plan.md](build-plan.md).
 
 ## Contents
 
@@ -13,8 +13,10 @@ The official relay is deployed at version 0.0.2 and has served a real feed from 
 - [Not verified on the deployed runtime](#not-verified-on-the-deployed-runtime)
 - [Measurements](#measurements)
 - [Provisional limit defaults](#provisional-limit-defaults)
+- [Checked on the deployed relay](#checked-on-the-deployed-relay)
 - [First deploy](#first-deploy)
-- [Before the load test](#before-the-load-test)
+- [Load test](#load-test)
+- [Open items](#open-items)
 
 ## Built
 
@@ -31,8 +33,7 @@ The relay is built through the operations layer. Each item is in code and covere
 
 Not built:
 
-- The load test (phase 2). Its script, `scripts/load_instance.py`, is written.
-- Any MinusPod client work. It lives in the MinusPod repository, and its macOS pieces (M-7.8 to M-7.12) are written and have never been compiled or run.
+- Any MinusPod client work. It lives in the MinusPod repository, and its macOS pieces (M-7.8 to M-7.12) now compile in MinusPod's macOS CI workflow and have been run by the maintainer. The MinusPod feature branch is still unmerged (B-9.4).
 - A daily D1 export, which is optional.
 
 The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identical to `main`.
@@ -53,7 +54,9 @@ The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identi
 - Wake latency from hibernation with standard-library imports only.
 - Latency the D1 lookup adds to a listener request.
 - Hibernation holds across idle periods at the chosen keepalive interval.
-- That the text `ping` auto-response timestamp survives hibernation and an object eviction on the deployed runtime. Only local workerd has been checked.
+- A slow listener, and one day of realistic use against the caps.
+- The remaining podcast apps (Overcast, Castro, AntennaPod) and Android links on a device.
+- That the text `ping` auto-response timestamp survives an object eviction. Hibernation is covered under [checked on the deployed relay](#checked-on-the-deployed-relay), eviction has not been checked.
 - How long the edge keeps a silent WebSocket open, and that the app's 30 second ping keeps a hibernated object hibernated.
 - In-flight streams at a redeploy: that the deployed relay ends them with no close code and that the app reconnects.
 - Whether the Durable Object stays in memory for the whole of a slow listener's response, so the stall timer fires.
@@ -66,7 +69,7 @@ The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identi
 
 ## Measurements
 
-Every figure is local. None is a Worker CPU figure.
+The first group of rows is local. The deploy and load rows ran against the deployed relay. None is a Worker CPU figure.
 
 | Measurement | Value | Conditions |
 |---|---|---|
@@ -77,12 +80,31 @@ Every figure is local. None is a Worker CPU figure.
 | Serve-time link rewrite, 100 episodes (0.2 MB) | 0.2 ms, against 0.5 ms of gzip already paid | Synthetic feed, four keyed links per episode, small test machine. MinusPod's cost, not the relay's. |
 | Serve-time link rewrite, 500 episodes (1.0 MB) | 0.8 ms, against 1.3 ms of gzip | Same |
 | Serve-time link rewrite, 2,000 episodes (3.9 MB) | 3.1 ms, against 5.1 ms of gzip | Same |
+| Worker Startup Time | 3,628 ms | Deploy 0.0.5, as reported by the deploy. No earlier baseline was recorded. |
+| Upload size | 9,716.59 KiB, 2,430.81 KiB gzip | Deploy 0.0.5 |
+| Feed polls through the relay | 121 requests, all 200. Time to first byte p50 120 ms, p95 446 ms, p99 785 ms, max 814 ms | Deployed relay 0.0.5, `scripts/load_instance.py`, one stand-in instance, 60 s at 2 requests/s, 2 listeners |
+| Wake request after 60 s idle | 1 request, 200, 106 ms | Same, one request |
+| Large body | 2 requests in 20 s, all 200, including one 100 MiB audio body (104,857,611 bytes total). Time to first byte p50 116 ms, max 122 ms. Total latency p50 2,978 ms, max 5,834 ms. 5.0 MiB/s averaged over the run. | Same. The Worker was not stopped for CPU. |
+| Eight listeners, 10 MiB bodies | 40 requests (209,715,420 bytes), all 200. Time to first byte p50 158 ms, p95 322 ms, p99 759 ms, max 871 ms. Total latency p50 636 ms, p95 866 ms, max 1,829 ms. 8.7 MiB/s. | Same, 2 requests/s for 20 s |
 
-Not measured: CPU per frame, wake latency, D1 lookup latency, one large episode through the deployed relay, eight parallel streams and one day of realistic use against the caps. The load test produces them.
+The load runs were from one client machine on 2026-12-21. No run showed an `X-Culvert` error marker or a WebSocket close code. Not measured: CPU per frame and D1 lookup latency (they need Cloudflare's own Worker metrics), a slow listener (the script has no option for it) and one day of realistic use against the caps.
 
 ## Provisional limit defaults
 
-`DAILY_REQUESTS` (2000), `DAILY_BYTES` (2 GiB) and `REGISTRATIONS_PER_IP_DAY` (5) are conservative placeholders. The open item stays open until the load test sets them (B-9.3). See [configuration.md](configuration.md#provisional-limits).
+`DAILY_REQUESTS` (2000), `DAILY_BYTES` (2 GiB) and `REGISTRATIONS_PER_IP_DAY` (5) are conservative placeholders. The open item stays open (B-9.3): the load runs show headroom but do not set thresholds, and a decision by the maintainer is still needed. See [configuration.md](configuration.md#provisional-limits).
+
+For scale, one production day (2026-12-20, two instances, mostly testing) used 71 listener requests, 246,840,254 bytes, 505 active seconds, Durable Object duration of 63.1 GB-s of 13,000 (0.5%), Durable Object requests of 116 of 100,000 and 4 D1 writes. That day also had 12 timeouts and 2 offline answers, mostly from testing against a sleeping instance before the heartbeat existed.
+
+## Checked on the deployed relay
+
+- Two real MinusPod instances connected and served feeds and audio through the relay.
+- Apple Podcasts followed a feed, refreshed it and downloaded a full episode (34,823,700 bytes) through the relay. A Pocket Casts feed server fetched a feed through it. Range requests (206) and HEAD work.
+- `GET /add` is live. It was exercised in a browser with a real feed address: the rows are right for each platform, Copy link works, the fragment is removed and the page makes no outside requests.
+- Heartbeat: with a pinging instance frozen (process stopped, socket left open), a listener request 15 s in still waited 30.4 s for a 504. At 80 s the relay answered 503 offline in 0.46 s and 0.10 s. On resume the instance logged close code 4005 and reconnected within 1 s. The auto-response timestamp works on the deployed runtime.
+- Older apps that never ping kept working across the 0.0.4 and 0.0.5 deploys: two instances reconnected and served.
+- Admin cold start: after the 0.0.5 deploy the first five admin calls succeeded, in 0.10 to 0.75 s. Before 0.0.5 the first admin call on a cold isolate often failed with error 1101. It has not been rechecked after a long idle period.
+- A webhook receiver is configured on the official relay (`WEBHOOK_URL` set, no `WEBHOOK_SECRET`). No notice has fired from the relay itself.
+- The deploy job has run on `main` for 0.0.1, 0.0.2, 0.0.3, 0.0.4 and 0.0.5, plus one docs-only run, all successful. Its rollback has never run.
 
 ## First deploy
 
@@ -92,13 +114,13 @@ Checked on the deployed relay:
 - `scripts/zone_setup.py` ran as documented (dry run, apply and `--check` exit 0) and created the cache ruleset with its single rule. Always Use HTTPS was already on and the script reported no change.
 - With Always Use HTTPS on, a plain `http` request is answered 301 by the zone. The Worker's 308 is the backstop.
 - Worker secrets set after the first deploy work. After `ADMIN_TOKEN` was set the admin health route went from 404 to 200 with the token and 401 without or with a wrong one. Setting them before a Worker exists is still untested.
-- The first deploy warned of no rollback target. The second deploy (0.0.2) had one and did not need it.
+- The first deploy warned of no rollback target. The second deploy (0.0.2) had one and did not need it. No deploy since has needed it.
 
 Still open: confirm in the dashboard that invocation logs and traces are off, and the items under [not verified](#not-verified-on-the-deployed-runtime).
 
-Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps). The version in `backend/app/version.py` is `0.0.5`, and the deploy health check compares with it.
+Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps). The version in `backend/app/version.py` is `0.0.6`, and the deploy health check compares with it.
 
-## Before the load test
+## Load test
 
 `scripts/load_instance.py` registers stand-in instances on a relay, drives listener requests at them and reports latency (p50, p95, p99 and max for time to first byte and total time, status counts and close codes). After an idle gap it sends a wake request and reports that latency apart. Flags and defaults:
 
@@ -116,6 +138,18 @@ Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps)
 
 The script refuses a host other than `127.0.0.1`, `localhost` or `::1` without `--i-own-this-relay`. A remote run is capped at 5 instances, the relay's default registrations per network per day. There is no unregister path, so test registrations stay until idle expiry or an operator ban. The smoke job runs the script's `--self-test`.
 
-- Decide what the run may spend. A load test uses the account's daily free caps, which other Workers share. State the expected consumption before running it.
-- Measure CPU per frame, wake delay after idle, D1 lookup latency, one large episode, eight streams and a slow listener.
-- Pass criteria are in [design.md](design.md#decisions). If one is not met, choose a fallback before phase 4 work builds on it.
+- A run against the deployed relay uses the account's daily free caps, which other Workers share. State the expected consumption before running it.
+- Three test registrations were created by the 2026-12-21 runs and stay until idle expiry.
+- Pass criteria are in [design.md](design.md#decisions). Against them, the data so far is: a 100 MiB body relayed without the Worker being stopped for CPU, one wake request after 60 s idle took 106 ms, and the one-day share of the daily caps is still open.
+
+## Open items
+
+- The deploy rollback has never run.
+- CPU per frame and D1 lookup latency, which need Cloudflare's Worker metrics.
+- A slow listener, and a full day of realistic use against the caps.
+- The remaining podcast apps (B-9.2): Overcast, Castro and AntennaPod have not been tried, and Android links have not been tried on a device.
+- Default thresholds (B-9.3), which need a decision by the maintainer.
+- The MinusPod merge (B-9.4).
+- A security audit of this repository (B-9.5). A source-only audit of the MinusPod repository ran and its 12 leads were addressed in the MinusPod branch. No audit of the Culvert repository has run.
+- Confirming in the Cloudflare dashboard that invocation logs and traces are off.
+- How long the edge keeps a silent WebSocket open.

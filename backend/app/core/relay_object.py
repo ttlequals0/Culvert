@@ -186,6 +186,7 @@ class RelayCore:
         self._counters = Counters(store)
         self._schedule: Schedule | None = None
         self._armed: float | None = None
+        self._frame_at: float | None = None  # last frame from the app, in memory only
         self._wasted = 0  # frames that did no work in the current hour of this socket
         self._wasted_since = 0.0
         self._rotations = 0  # successful rotations on the current socket
@@ -231,10 +232,18 @@ class RelayCore:
         return None
 
     def heartbeat_stale(self, last_ping_at: float | None) -> bool:
-        """True when a socket that has pinged went silent for longer than the stale limit."""
+        """True when a pinging socket sent no ping answer, frame or stream data within the stale limit."""
         if last_ping_at is None:
             return False  # a client that never pinged is not judged
-        return self._wall() - last_ping_at > self.settings.limits.heartbeat_stale_after_s
+        limit = self.settings.limits.heartbeat_stale_after_s
+        alive = max(last_ping_at, self._frame_at or 0.0)  # after a wake only the ping time is known
+        if self._wall() - alive <= limit:
+            return False
+        now = self._clock()
+        return not any(
+            stream.state is not StreamState.OPEN and now - stream.app_at <= limit
+            for stream in self._streams.all()
+        )
 
     def on_stale(self) -> list[Action]:
         """Drop a silent socket: end its streams and close it. The listener then sees offline."""
@@ -317,6 +326,7 @@ class RelayCore:
             self._wasted = 0
             self._wasted_since = self._clock()
             self._rotations = 0
+            self._frame_at = None
             self._touch_connected(now)
             actions = self._end_all()
             self._reset_streams()
@@ -413,6 +423,7 @@ class RelayCore:
         """Handle a text frame from the app. A frame from a socket that is not current is dropped."""
         if epoch is not None and not self.is_current(epoch):
             return []
+        self._frame_at = self._wall()
         try:
             frame = frames.decode_text(text, self.settings.limits.text_frame_bytes)
         except frames.FrameError:
@@ -440,6 +451,7 @@ class RelayCore:
         """Handle a binary frame of `size` total bytes. The payload itself is never seen."""
         if epoch is not None and not self.is_current(epoch):
             return []
+        self._frame_at = self._wall()
         try:
             frames.check_binary(stream_id, size, self.settings.limits.chunk_bytes)
         except frames.FrameError:

@@ -10,23 +10,24 @@ Culvert work merges in stages, one pull request per phase (0, 1, 2, 4, 6, 8), so
 
 ## Task status
 
-The official relay is deployed and has served a real feed from one MinusPod instance. `C-` rows are checked against this repository. `M-` rows live in the MinusPod repository and are not verified here, except where noted.
+The official relay is deployed (Worker 0.0.5 in production as of 2026-12-21) and two real MinusPod instances have served feeds and audio through it. `C-` rows are checked against this repository. `M-` rows live in the MinusPod repository and are not verified here, except where noted.
 
 | Tasks | State |
 |---|---|
 | C-0.1 to C-0.4 | Done |
-| C-1.1 to C-1.3, C-1.5, C-1.7 to C-1.9 | Done in code and tests. The deploy job has run twice on `main`. Its rollback has never run. |
+| C-1.1 to C-1.3, C-1.5, C-1.7 to C-1.9 | Done in code and tests. The deploy job has run on `main` for 0.0.1 to 0.0.5 plus one docs-only run, all successful. Its rollback has never run. |
 | C-1.4 | Done locally: a 100 MiB file arrived byte for byte in 6.04 s. Not measured on the deployed relay. |
 | C-1.6 | Done: the zone script ran against the relay's zone, and the deploy created the custom domain. A production smoke test is open. |
-| C-2.1 | Done: `scripts/load_instance.py` ([status.md](status.md#before-the-load-test)) |
-| C-2.2, C-2.3 | Open: the relay is deployed, the load measurements have not run |
+| C-2.1 | Done: `scripts/load_instance.py` ([status.md](status.md#load-test)) |
+| C-2.2 | Done on 2026-12-21 against the deployed relay. Not measured: CPU per frame, D1 lookup latency and a slow listener. |
+| C-2.3 | Partly done: the results are written in [status.md](status.md#load-test). The one-day figure against the free caps is open. |
 | C-4.1 to C-4.6 | Done |
 | C-6.1 to C-6.12 | Done |
 | C-8.1 to C-8.4 | Written. The privacy claims are re-checked against the code before beta. |
 | M-0.1, M-0.2 | The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identical to `main`. |
-| M-7.8 to M-7.12 | Written and never compiled or run. |
+| M-7.8 to M-7.12 | Compile in MinusPod's macOS CI workflow and have been run by the maintainer. The MinusPod feature branch is still unmerged (B-9.4). |
 | M-5.7, M-7.13, M-7.14 | Shipped in MinusPod 2.104.31 |
-| B-9.1 to B-9.5 | Open. A real feed has been fetched through the deployed relay, but no podcast app has subscribed and played through it. |
+| B-9.1 to B-9.5 | Open. Apple Podcasts followed a feed, refreshed it and downloaded a full episode through the deployed relay, and a Pocket Casts feed server fetched a feed. Overcast, Castro and AntennaPod have not been tried (B-9.2), the default thresholds are not set (B-9.3), the MinusPod merge is open (B-9.4) and no audit of the Culvert repository has run (B-9.5). |
 
 ## Order and dependencies
 
@@ -198,6 +199,6 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 
 ## Open
 
-One item is open, and the load test settles it:
-
-- Default values for the daily thresholds and the registration rate limit (B-9.3).
+- Default values for the daily thresholds and the registration rate limit (B-9.3). The load runs show headroom but do not set them, and a decision by the maintainer is needed.
+- The deploy rollback, CPU per frame, D1 lookup latency, a slow listener and a full day against the caps ([status.md](status.md#open-items)).
+- The remaining podcast apps (B-9.2), the MinusPod merge (B-9.4) and the security audit of this repository (B-9.5).

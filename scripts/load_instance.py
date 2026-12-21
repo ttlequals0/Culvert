@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 from redaction import scrub
 from smoke_kit import (
     KEY,
+    LOCAL_HOSTS,
     MIB,
     DevServer,
     Failed,
@@ -33,7 +34,6 @@ from smoke_kit import (
 )
 from smoke_operations import IP_SECRET
 
-LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 REGISTRATIONS_PER_IP_DAY = 5  # the relay's default; a remote run cannot register more
 FEED_BYTES = len(b"<rss></rss>")
 READ_CHUNK = 64 * 1024
