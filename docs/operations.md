@@ -212,7 +212,7 @@ Caution: rotating `IP_HASH_SECRET` is destructive. Do it only if the old value l
 | `bytes` | Bytes relayed, 0 where none apply |
 | `error` | The `X-Culvert` value, an error class or an exception type name. Empty when none. A database error logs only the exception type name. |
 
-A line never holds a path, query, token, token hash, listener address, user agent or range, and a test fails if a log call carries one. Cloudflare keeps its own aggregate analytics for the zone, which the relay does not control. What is and is not logged is promised in [privacy.md](privacy.md#logs).
+A line never holds a path, query, token, token hash, listener address, user agent or range, and a test fails if a log call carries one. Cloudflare keeps its own analytics for the zone, including a sample of request details, which the relay does not control. What is and is not logged is promised in [privacy.md](privacy.md#logs).
 
 ## Recovering from data loss
 

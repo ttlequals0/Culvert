@@ -7,7 +7,7 @@ This page says what the relay can see, what it keeps and for how long. The techn
 ## In short
 
 1. The relay stores no content and caches nothing.
-2. Its logs carry no server or [listener](glossary.md#listener) identifiers.
+2. Its own logs carry no server or [listener](glossary.md#listener) identifiers. Cloudflare separately keeps a sample of request details for the relay's address, which the operator can view.
 3. It keeps request and byte totals for each server, under a hash, to enforce limits. They are dropped after 30 days.
 4. Relayed traffic is visible in transit to the relay operator and to Cloudflare. It is encrypted on both hops, but it is not encrypted end to end.
 
@@ -56,7 +56,7 @@ The page at `/add` is the same for everyone and is not tied to a server. The fee
 
 The Worker turns Cloudflare's per-request invocation logs and traces off, and a test pins that setting in `wrangler.toml`. Its own log lines hold an hour-rounded timestamp, the kind of route, the status, the byte count and an error class. They never hold a path, a query string, a token, a token hash, a listener IP address, a user agent or a range.
 
-Cloudflare keeps its own aggregate analytics for the zone, which the project does not control.
+Cloudflare keeps its own analytics for the zone, which the project does not control. On the free plan that includes a sample of requests from up to the last 31 days. A sampled request can show the listener's IP address, the user agent and the path, which holds the address token and a slug hash. Cloudflare's documentation does not say whether the query string, which holds the feed key, is included, so treat it as visible there.
 
 ## Retention
 
@@ -66,6 +66,7 @@ Cloudflare keeps its own aggregate analytics for the zone, which the project doe
 | A server's registration | Until the server has not connected for 90 days |
 | An expired address | A hash and a tombstone stay, so nobody else can claim the address. Its secret hash and network hashes are dropped. An operator can set a limit on how long tombstones are kept. |
 | Bans | Until lifted |
+| Cloudflare's sampled request details | Up to 31 days on the free plan, set by Cloudflare |
 
 Someone running their own relay can change the periods ([environment-variables.md](environment-variables.md)).
 
