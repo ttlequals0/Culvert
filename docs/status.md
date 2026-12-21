@@ -2,9 +2,9 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-What is built, how far it has been checked, what is measured and what is open. Server version 0.0.6 in this repository, contract 0.3.0, admin contract 0.1.0. The official relay runs 0.0.5 in production and moves to 0.0.6 when this branch merges. Facts below are as of 2026-12-21 (UTC).
+What is built, how far it has been checked, what is measured and what is open. Server version 0.0.6 in this repository, contract 0.3.0, admin contract 0.1.0. The checks on the deployed relay below ran against 0.0.5. Facts below are as of 2026-12-21 (UTC).
 
-The official relay runs Worker version 0.0.5. Two real MinusPod instances have connected and served feeds and audio through it, and Apple Podcasts and a Pocket Casts feed server have fetched through it. Load measurements ran against it on 2026-12-21. Many checks below ran on the test suite or on a local `pywrangler dev` Worker (local workerd). Still open: a rollback, the remaining podcast apps, CPU per frame, D1 lookup latency, a slow listener, a full day against the caps and the security audit of this repository. Task order is in [build-plan.md](build-plan.md).
+Two real MinusPod instances have connected and served feeds and audio through it, and Apple Podcasts and a Pocket Casts feed server have fetched through it. Load measurements ran against it on 2026-12-21. Many checks below ran on the test suite or on a local `pywrangler dev` Worker (local workerd). What is still open is under [open items](#open-items). Task order is in [build-plan.md](build-plan.md).
 
 ## Contents
 
@@ -100,7 +100,7 @@ For scale, one production day (2026-12-20, two instances, mostly testing) used 7
 - Two real MinusPod instances connected and served feeds and audio through the relay.
 - Apple Podcasts followed a feed, refreshed it and downloaded a full episode (34,823,700 bytes) through the relay. A Pocket Casts feed server fetched a feed through it. Range requests (206) and HEAD work.
 - `GET /add` is live. It was exercised in a browser with a real feed address: the rows are right for each platform, Copy link works, the fragment is removed and the page makes no outside requests.
-- Heartbeat: with a pinging instance frozen (process stopped, socket left open), a listener request 15 s in still waited 30.4 s for a 504. At 80 s the relay answered 503 offline in 0.46 s and 0.10 s. On resume the instance logged close code 4005 and reconnected within 1 s. The auto-response timestamp therefore works on the deployed runtime.
+- Heartbeat: with a pinging instance frozen (process stopped, socket left open), a listener request 15 s in still waited 30.4 s for a 504. At 80 s the relay answered 503 offline in 0.46 s and 0.10 s. On resume the instance logged close code 4005 and reconnected within 1 s. The auto-response timestamp works on the deployed runtime.
 - Older apps that never ping kept working across the 0.0.4 and 0.0.5 deploys: two instances reconnected and served.
 - Admin cold start: after the 0.0.5 deploy the first five admin calls succeeded, in 0.10 to 0.75 s. Before 0.0.5 the first admin call on a cold isolate often failed with error 1101. It has not been rechecked after a long idle period.
 - A webhook receiver is configured on the official relay (`WEBHOOK_URL` set, no `WEBHOOK_SECRET`). No notice has fired from the relay itself.
