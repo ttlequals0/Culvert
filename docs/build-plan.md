@@ -16,7 +16,7 @@ The official relay is deployed (Worker 0.0.5 in production as of 2026-12-21) and
 |---|---|
 | C-0.1 to C-0.4 | Done |
 | C-1.1 to C-1.3, C-1.5, C-1.7 to C-1.9 | Done in code and tests. The deploy job has run on `main` for 0.0.1 to 0.0.5 plus one docs-only run, all successful. Its rollback has never run. |
-| C-1.4 | Done locally: a 100 MiB file arrived byte for byte in 6.04 s. Not measured on the deployed relay. |
+| C-1.4 | Done locally: a 100 MiB file arrived byte for byte in 6.04 s. On the deployed relay a 100 MiB body was relayed with status 200 ([status.md](status.md)); its bytes were not compared. |
 | C-1.6 | Done: the zone script ran against the relay's zone, and the deploy created the custom domain. A production smoke test is open. |
 | C-2.1 | Done: `scripts/load_instance.py` ([status.md](status.md#load-test)) |
 | C-2.2 | Done on 2026-12-21 against the deployed relay. Not measured: CPU per frame, D1 lookup latency and a slow listener. |
@@ -199,6 +199,7 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 
 ## Open
 
+- A typed code for "Add to My Phone" (not built). The window would show a short address, `http://<ip>:<port>/pair`, and a 6-digit code under the QR code, for a phone that cannot scan. The page asks for the code and then opens the same feed list. A code lasts 10 minutes and works once, and five wrong attempts cancel it. The phone still has to type the Mac's address, because nothing discovers it.
 - Default values for the daily thresholds and the registration rate limit (B-9.3). The load runs show headroom but do not set them, and a decision by the maintainer is needed.
 - The deploy rollback, CPU per frame, D1 lookup latency, a slow listener and a full day against the caps ([status.md](status.md#open-items)).
 - The remaining podcast apps (B-9.2), the MinusPod merge (B-9.4) and the security audit of this repository (B-9.5).
