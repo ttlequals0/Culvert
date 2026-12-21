@@ -13,7 +13,7 @@ Current contract version: 0.3.0
 
 How the relay behaves is in [docs/how-it-works.md](../docs/how-it-works.md). The HTTP surfaces are summarized in [docs/api.md](../docs/api.md).
 
-MinusPod vendors `fixtures/` into its `tests/fixtures/culvert`, with the Culvert commit SHA (on main) recorded beside it, the same way it vendors AdSieve's fixtures. A contract change is re-vendored in step.
+MinusPod vendors fixtures into `tests/fixtures/culvert`, with their Culvert commit SHA recorded beside them. Its 2.105.2 checkout keeps the 0.1.0 baseline and tests newer optional capabilities separately. Re-vendor when changing the minimum supported contract.
 
 ## Versioning
 
@@ -28,4 +28,4 @@ not supported.
 
 A new optional field, or a frame the app sends only after the relay advertises it, is a minor change. The `ready` heartbeat of 0.3.0 is one.
 
-A documented status that clients already treat as retryable does not change the contract. The 503 with `Retry-After` for a database error is one: the 5xx row for a connect in `protocol.md` and the 503 without `X-Culvert` in the listener table cover it. It adds no field, frame or meaning, so the contract stays at 0.1.0. A different value for the kill switch `Retry-After` does not change it either.
+A documented status that clients already treat as retryable does not change the contract. The database-error 503 with `Retry-After` was covered by the existing connect and listener statuses, so it required no bump from the then-current 0.1.0. Changing the kill switch's `Retry-After` value also needs no bump. Input hardening that requires no new client behavior follows the same rule; see [protocol versioning](protocol.md#versioning).

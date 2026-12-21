@@ -29,10 +29,10 @@ The relay passes the listener's IP and user agent to MinusPod, which uses them f
 
 ## Secrets and hashes
 
-- Only `sha256` hashes of the route token and instance secret are stored. A network is stored only as an HMAC under `IP_HASH_SECRET`, with an IPv6 address cut to its /48 (the AdSieve rule). The AdSieve instance ID is not reused, so pattern submissions cannot be linked to listening traffic.
+- Only `sha256` hashes of the route token and instance secret are stored. A network is stored only as an HMAC under `IP_HASH_SECRET`, with an IPv6 address cut to its /48 (the AdSieve rule). The AdSieve instance ID is not reused.
 - The [show-name key](glossary.md#show-name-key) never leaves MinusPod. The route token is not used as a key, because it is public and show names could be guessed and confirmed.
 - MinusPod keeps all three values encrypted in its settings table, so a database backup holds them. Restoring with the saved encryption key brings back the same URLs.
-- Worker secrets are never part of settings, so a settings value cannot leak one. A secret under 32 characters counts as unset ([environment-variables.md](environment-variables.md#secrets)).
+- Worker secrets are never part of settings, so a settings value cannot leak one. `ADMIN_TOKEN` and `IP_HASH_SECRET` under 32 characters count as unset ([environment-variables.md](environment-variables.md#secrets)).
 - The admin token and signatures are compared in constant time.
 - The deploy token acts on one zone, but it can list the names of every zone on the account. Keep it in the `production` environment only.
 
@@ -56,11 +56,11 @@ A tombstone in either store wins over its absence in the other, because it only 
 
 - Every listener response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`, because all instances share one origin and none may serve markup or script there. An origin cannot send either.
 - Plain `http` is answered 301 by the zone with Always Use HTTPS on, and 308 by the Worker as the backstop. The relay's own answers carry `Cache-Control: no-store`.
-- Invocation logs and traces are off, because they store headers and client addresses.
+- `wrangler.toml` disables invocation logs and traces, which can store headers and client addresses. Deployment settings still need dashboard verification.
 - The webhook sender does not follow redirects. Ban reasons cannot hold an address or a long hex value, and the ban route never echoes its input.
 - No exception leaves the Worker or an object: it is logged by class name and answered 500.
 - The listener modules, the socket handler and the Durable Object import only the standard library. The entry module imports FastAPI at load, which puts it in the deploy-time snapshot, and the admin app runs only after an admin request is authorized.
 
 ## Rules the code keeps
 
-What is never stored or logged is in [privacy.md](privacy.md#what-the-relay-never-stores). No D1 write happens on a request path. Tests fail if a forbidden field is logged, if the Workers Cache API is called, or if the listener path imports FastAPI.
+What is never stored or logged is in [privacy.md](privacy.md#what-the-relay-never-stores). No D1 write happens on a listener request path. Registration, rotation and admin requests can write D1. Tests fail if a forbidden field is logged, if the Workers Cache API is called, or if the listener path imports FastAPI.

@@ -40,6 +40,7 @@ Start with the [project README](../README.md), then use these pages for details.
 - [Migrations](../migrations/README.md) - the D1 migration files and their rules
 - [Build plan](build-plan.md) - the order of work for this repository and MinusPod
 - [Status](status.md) - what is built, what is verified, measurements
+- [Integration audit, 2026-12-21](audit-2026-12-21.md) - fixes, test results and remaining runtime checks
 - [Changelog](../CHANGELOG.md)
 
 [< Project README](../README.md)

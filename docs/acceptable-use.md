@@ -32,7 +32,7 @@ Use the [takedown request form](https://github.com/ttlequals0/Culvert/issues/new
 
 What the maintainer can and cannot do:
 
-- The relay stores no audio, feeds or show names, and the show's name is hashed in every address. The maintainer cannot inspect or remove content.
+- The relay stores no audio, feeds or show names, and the show's name is hashed in every address. The maintainer can see content in transit but cannot remove it from the origin server.
 - On a valid request the maintainer stops relaying for the reported server. Only a hash of the address's token is kept, so the same address stays blocked.
 - The content itself lives on the server of whoever runs it. The relay has no control over that server.
 

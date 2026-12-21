@@ -216,3 +216,13 @@ def test_redaction_masks_ids_hosts_and_configured_values() -> None:
 
 def test_redaction_keeps_listed_version_ids() -> None:
     assert LIVE in redaction.scrub(f"roll back {LIVE}", keep=(LIVE,), env={})
+
+
+def test_deployment_error_redacts_secrets_before_truncating(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secret = "deployment-token-for-redaction-regression"
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", secret)
+    message = str(rb.read_failure("command failed", secret + "x" * 1480))
+    assert secret[-20:] not in message
+    assert redaction.MASK in message

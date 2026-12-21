@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-The relay serves three HTTP surfaces. The machine-readable contract stays in `contract/`, because MinusPod vendors that directory. Every route the Worker serves is in one of these documents, and a test checks it.
+The relay serves three HTTP surfaces. The machine-readable contract stays in `contract/`, because MinusPod vendors its fixtures. Every route the Worker serves is in one of these documents, and a test checks it.
 
 | Surface | Who calls it | Specification |
 |---|---|---|
@@ -25,6 +25,7 @@ The contract has its own version, separate from the server version ([releasing.m
 - With Always Use HTTPS on, the zone answers a plain `http` request 301 before the Worker. As a backstop, every route answers 308 to the `https` address when `ENVIRONMENT` is `production`, and 500 `internal_error` if the Worker fails unexpectedly. These carry no body.
 - The relay's own answers carry `Cache-Control: no-store` and, on a listener path, the security headers. The meaning of each status and `X-Culvert` value is in [protocol.md](../contract/protocol.md#listener-responses).
 - `/add` answers 200 `text/html` with a `Content-Security-Policy` that allows only its own inline script and style, by hash, plus `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow`. The feed address reaches the page only in the URL fragment, which a browser never sends, so the relay never receives it. The query string is ignored, and the route makes no D1 or Durable Object call.
+- A serialized `req` over 65536 bytes is refused with 400 before allocating a stream. Existing streams and the socket remain usable.
 - The [kill switch](glossary.md#kill-switch) answers 429 on a listener path, and a [D1](glossary.md#d1) failure answers 503 with `Retry-After: 30`.
 
 ## Connect and WebSocket
@@ -33,7 +34,7 @@ The contract has its own version, separate from the server version ([releasing.m
 
 ## Admin surface
 
-Routes under `/admin/v1`, with `Authorization: Bearer <ADMIN_TOKEN>`. The Worker checks the token before it calls the FastAPI app, which the entry module imports at load so the deploy-time snapshot holds it. With no usable `ADMIN_TOKEN` (under 32 characters, or none) every path answers 404 as if absent. A wrong or missing token is 401 with `WWW-Authenticate: Bearer`. A body that fails validation is 422 `invalid_request` and never echoes the input. Errors are `{"error": "<code>"}` with `Cache-Control: no-store`.
+Routes under `/admin/v1`, with `Authorization: Bearer <ADMIN_TOKEN>`. The Worker checks the token before it calls the FastAPI app, which the entry module imports at load so the deploy-time snapshot holds it. With no usable `ADMIN_TOKEN` (under 32 characters, or none) every admin path answers 404 as if absent. A wrong or missing token is 401 with `WWW-Authenticate: Bearer`. A body that fails validation is 422 `invalid_request` and never echoes the input. Errors are `{"error": "<code>"}` with `Cache-Control: no-store`.
 
 Routes: `limits` and `limits/kill-switch`, `instances/{token_hash}` and its `limits`, `bans` (list, `from-url`, `tokens/{token_hash}`, `networks/{ip_hash}` and `networks/from-instance/{token_hash}`), `health` and `metrics`. Each is described in [admin-openapi.json](../contract/admin-openapi.json).
 

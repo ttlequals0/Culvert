@@ -78,6 +78,13 @@ async def _instances_on_network(ctx: AdminContext, ip_hash: str) -> list[str]:
 async def _targets(ctx: AdminContext, kind: BanKind, value: str, banned: bool) -> list[str]:
     """The registered instances whose objects must hear of a ban change. Mirrors it in D1."""
     if kind is BanKind.IP:
+        await ctx.db.execute(
+            "UPDATE instances SET banned = EXISTS ("
+            "SELECT 1 FROM bans WHERE (kind = 'token' AND hash = instances.token_hash) "
+            "OR (kind = 'ip' AND hash = instances.last_ip_hash)) "
+            "WHERE last_ip_hash = ? AND tombstone = 0",
+            [value],
+        )
         return await _instances_on_network(ctx, value)
     row = await instances.lookup(ctx.db, value)
     if row is None or row.tombstone:

@@ -31,8 +31,13 @@ has its own version, in `contract/README.md`.
 
 ### Fixed
 
+- Deployment errors redact the configured Cloudflare token before truncation, preventing partial tokens from appearing in the output.
+
+- Buffered response tails retain their stream slot and stall timeout until the listener drains them. HEAD and 204, 205 or 304 responses reject binary data.
+- Network bans and unbans update listener lookup rows even when object notification fails, while preserving overlapping token bans.
+- Listener requests whose serialized frame exceeds 65536 bytes return 400 without disconnecting the instance. Binary frames shorter than the stream ID now reach protocol validation instead of throwing in the runtime adapter.
 - `scripts/load_instance.py` could not register against a deployed relay: it sent a `cf-connecting-ip` header, and Cloudflare's edge answers a client that sends that header itself with 403 (error 1000). The header is now sent only to a local relay, where the Worker has no edge to set it.
-- The heartbeat no longer closes a healthy socket whose `ping` is late. A socket is stale only when it has also sent the relay no frame within `HEARTBEAT_STALE_AFTER_S`, and never while a stream that received a frame in that window is open, so an app sending a large response on a slow uplink keeps its streams. The contract version stays 0.3.0 and the server version is now 0.0.6.
+- The heartbeat no longer closes a healthy socket whose `ping` is late. A socket is stale only after sending no frame within `HEARTBEAT_STALE_AFTER_S`, with no open stream that received a frame in that window. An app sending a large response on a slow uplink keeps its streams. The contract version stays 0.3.0 and the server version is now 0.0.6.
 - The first admin request after a deploy or an idle period no longer fails with error 1101 or a CPU-limit error. The admin app and FastAPI are now imported at the top of the Worker entry module, so the deploy-time snapshot holds them and the app's middleware stack. Before, the import ran inside the first authorized admin request and counted against its 10 ms free-plan CPU budget. The admin contract does not change. The server version is now 0.0.5.
 - A `req` frame whose query held a `?` failed the relay's own frame check. The check now rejects only a query that starts with `?`.
 - A response the app had already encoded (`content-encoding`) was encoded a second time by the Worker. The Worker now passes the body and the header through as the app sent them. The app also receives the listener's own `accept-encoding` instead of the `br, gzip` value Cloudflare substitutes.
