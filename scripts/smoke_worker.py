@@ -141,6 +141,13 @@ async def check_relay(port: int, stand_in: StandIn, audio: bytes) -> dict[str, f
     if TOKEN in json.dumps(req):
         raise Failed("the req frame carries the route token")
 
+    before = len(stand_in.requests)
+    status, headers, body = await request(
+        port, "GET", listener("/feed"), {"user-agent": "x" * 65536}
+    )
+    expect("oversized request", (status, body, len(stand_in.requests)), (400, b"", before))
+    expect("oversized request cache", headers.get("cache-control"), "no-store")
+
     status, headers, body = await request(
         port, "GET", listener("/encoded"), {"accept-encoding": "gzip"}
     )
@@ -496,6 +503,9 @@ async def check_malformed_frames(port: int, chunk: int) -> None:
         ("wrong type", json.dumps({"type": "res", "id": "1", "status": 200, "headers": {}})),
         ("missing field", json.dumps({"type": "end"})),
         ("rotate without a secret", json.dumps({"type": "rotate"})),
+        ("empty binary", b""),
+        ("binary with one byte", b"\x00"),
+        ("binary with a partial id", b"\x00\x00\x00"),
         ("binary under five bytes", b"\x00\x00\x00\x01"),
         ("binary over the chunk", b"\x00\x00\x00\x01" + bytes(chunk + 1)),
     ]

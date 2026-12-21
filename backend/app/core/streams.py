@@ -13,6 +13,7 @@ class StreamState(StrEnum):
     OPEN = "open"  # req sent, no res yet
     HEADED = "headed"  # res received, no body frame yet
     BODY = "body"  # at least one binary frame received
+    DRAINING = "draining"  # app ended; listener still has buffered bytes
     ENDED = "ended"
 
 

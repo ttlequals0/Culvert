@@ -31,12 +31,11 @@ The relay is built through the operations layer. Each item is in code and covere
 - Deploy tooling: the `deploy` job in the `production` environment (on a push to `main` or by hand), version record, health check, rollback script, lock comparison, zone setup, the load script and the takedown form.
 - A test pins the privacy settings in `wrangler.toml`: invocation logs and traces off, no logpush and no tail consumers.
 
-Not built:
+MinusPod includes Culvert in Beta on local `main` (2.105.1); this integration review uses the 2.105.2 checkout. The existing build-plan record reports macOS compilation and maintainer runs; this review adds no device verification.
 
-- Any MinusPod client work. It lives in the MinusPod repository, and its macOS pieces (M-7.8 to M-7.12) now compile in MinusPod's macOS CI workflow and have been run by the maintainer. The MinusPod feature branch is still unmerged (B-9.4).
-- A daily D1 export, which is optional.
+Not built: a daily D1 export, which is optional.
 
-The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identical to `main`.
+MinusPod vendors contract 0.1.0 fixtures from Culvert commit `764863d243b843c3331026626284f4c55fbb29ae`. They differ from the current 0.3.0 fixtures. The client intentionally accepts newer minor versions; optional heartbeat behavior has separate tests.
 
 ## Checked on local workerd only
 
@@ -57,7 +56,7 @@ The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identi
 - A slow listener, and one day of realistic use against the caps.
 - The remaining podcast apps (Overcast, Castro, AntennaPod) and Android links on a device.
 - That the text `ping` auto-response timestamp survives an object eviction. Hibernation is covered under [checked on the deployed relay](#checked-on-the-deployed-relay), eviction has not been checked.
-- How long the edge keeps a silent WebSocket open, and that the app's 30 second ping keeps a hibernated object hibernated.
+- How long the edge keeps a silent WebSocket open, and that the app's control-frame ping keeps a hibernated object hibernated.
 - In-flight streams at a redeploy: that the deployed relay ends them with no close code and that the app reconnects.
 - Whether the Durable Object stays in memory for the whole of a slow listener's response, so the stall timer fires.
 - Alarm retry after a failure on a deployed object.
@@ -149,7 +148,6 @@ The script refuses a host other than `127.0.0.1`, `localhost` or `::1` without `
 - A slow listener, and a full day of realistic use against the caps.
 - The remaining podcast apps (B-9.2): Overcast, Castro and AntennaPod have not been tried, and Android links have not been tried on a device.
 - Default thresholds (B-9.3), which need a decision by the maintainer.
-- The MinusPod merge (B-9.4).
-- A security audit of this repository (B-9.5). A source-only audit of the MinusPod repository ran and its 12 leads were addressed in the MinusPod branch. No audit of the Culvert repository has run.
+- Runtime verification for the cross-repository audit (B-9.5). The [source review](audit-2026-12-21.md) is complete; its validation limits and remaining checks are recorded separately from deployed observations above.
 - Confirming in the Cloudflare dashboard that invocation logs and traces are off.
 - How long the edge keeps a silent WebSocket open.

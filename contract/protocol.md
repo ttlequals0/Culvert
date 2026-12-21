@@ -23,7 +23,7 @@ Outcomes of the upgrade:
 | 308 | none | A plain `http` request in production. `Location` is the `https` address. |
 | 400 | none | A header is missing, or the token or secret is not 64 lowercase hex characters. |
 | 401 | `secret_rejected` | The secret does not match the registered hash. |
-| 410 | `expired` | The token is tombstoned and can never be registered again. |
+| 410 | `expired` | The token is tombstoned and cannot register while that tombstone remains. |
 | 426 | `protocol` | The relay does not support the protocol number. |
 | 429 | `limited` | The instance is banned or over a limit, registration from its network is rate limited, or the operator's kill switch is on. The switch is checked first, so it also answers a connect that would have been refused for another reason. `Retry-After` is the seconds to the next UTC midnight for a ban, a daily limit or the registration limit, and a short fixed wait while the kill switch is on. |
 | 5xx | none | The relay cannot serve the connect: an unexpected failure (500, no body), a database error, or a relay that is not set up to register instances. A 503 carries `Retry-After`. The app retries with backoff. |
@@ -101,6 +101,8 @@ Relay to app. A listener request to answer.
 {"type": "req", "id": 1, "method": "GET", "path": "/0123456789abcdef", "query": "key=feedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0de", "headers": {"user-agent": "ExamplePodcastApp/1.0", "accept": "*/*"}, "clientIp": "203.0.113.7"}
 ```
 
+The serialized `req` must fit in 65536 UTF-8 bytes, including its path, query and allowlisted headers. Oversized input gets HTTP 400 before stream allocation; existing streams and the socket remain usable.
+
 ### `res`
 
 App to relay. The response head for a stream, sent once, before any body.
@@ -140,7 +142,7 @@ App to relay. The body is complete.
 {"type": "end", "id": 1}
 ```
 
-A HEAD response, a 304 and any other response with no body is `res` then `end`, with no binary frames.
+HEAD and status 204, 205 or 304 responses are `res` then `end`, with no binary frames. The relay rejects binary data for these responses.
 
 ### `ack`
 
@@ -227,7 +229,9 @@ An `err` from the app with an `id` other than `origin_error`, including a code a
 
 ## Listener responses
 
-`GET` and `HEAD /r/<token>/<path>`. Everything the origin sends passes through as sent, status and allowed headers included. The relay's own answers:
+`GET` and `HEAD /r/<token>/<path>`. Everything the origin sends passes through as sent, status and allowed headers included. The relay refuses a serialized `req` over 65536 bytes with HTTP 400 and no `X-Culvert` header before allocating a stream. Existing streams and the socket stay usable.
+
+The relay's own answers:
 
 | Case | Status | `X-Culvert` | Other |
 |---|---|---|---|
@@ -271,7 +275,7 @@ The relay reports its limits in `ready`. The defaults:
 | Minimum drain per stall window | 65536 bytes |
 | Stream lifetime cap | 21600 seconds (6 hours) |
 
-The window, chunk and stream limits are served at `GET /v1/contract`. The daily numbers are placeholders until the load test and are not part of the contract: an operator can change them, and a relay can give one instance different values. `ready` reports the stream limit that applies to that instance. The daily limits reset at UTC midnight and are best effort: a stream the platform cuts off is not counted, and an instance may pass a limit by up to one frame. A listener over a limit gets 429 until the reset. An expired address answers 410 to listeners and to a connect and cannot be registered again. The relay refuses to start with a `chunkBytes` or an ack interval larger than `windowBytes`.
+The window, chunk and stream limits are served at `GET /v1/contract`. The daily numbers are placeholders until the load test and are not part of the contract: an operator can change them, and a relay can give one instance different values. `ready` reports the stream limit that applies to that instance. The daily limits reset at UTC midnight and are best effort: a stream the platform cuts off is not counted, and an instance may pass a limit by up to one frame. A listener over a limit gets 429 until the reset. An expired address answers 410 to listeners and connects while its tombstone remains. Optional tombstone retention can permit registration after purge. The relay refuses to start with a `chunkBytes` or an ack interval larger than `windowBytes`.
 
 The stall timeout, minimum drain, lifetime cap and heartbeat stale limit are relay settings, not reported in `ready`. The relay ends a stream with `cancel`, aborts the response and frees the slot when:
 
@@ -283,14 +287,14 @@ A stream the app still wants must keep sending frames.
 
 ## Stream lifecycle
 
-For one id: the relay sends `req`, the app sends `res` once, then binary frames while the relay sends `ack` frames as bytes drain. The stream ends on the first of: the app sends `end`, the relay sends `cancel`, either side sends `err` with the `id`, or the socket closes. The app may send `end` only after `res` and sends nothing more once a stream ends. A frame from the app for an id that is not open, and was not cancelled, gets `err` `unknown_id`.
+For one id: the relay sends `req`, the app sends `res` once, then binary frames while the relay sends `ack` frames as bytes drain. The app finishes sending with `end`. The relay keeps the stream slot and stall watcher until buffered bytes drain. A `cancel`, an `err` with the `id`, or socket closure aborts the stream. The app may send `end` only after `res` and sends nothing more once a stream ends. A frame from the app for an id that is not open, and was not cancelled, gets `err` `unknown_id`.
 
 ## Flow control
 
 Workers WebSockets give no backpressure signal, so the protocol carries its own.
 
 - The app may have at most `windowBytes` sent and unacknowledged on each stream (the sum of its binary payload sizes minus the sum of its `ack.bytes`), and waits for an `ack` before a frame that would pass it. The window is per stream.
-- The relay sends `ack` as bytes drain to the listener, once 1 MiB has drained since the last and also whenever fewer than `chunkBytes` of window are left by its own count (bytes received minus bytes acknowledged), so the app never waits for an `ack` the relay has no reason to send. A body shorter than 1 MiB, or the tail of a longer one, is acknowledged only when the window is that tight. Nothing is acknowledged after a stream ends.
+- The relay sends `ack` as bytes drain to the listener, once 1 MiB has drained since the last and also whenever fewer than `chunkBytes` of window are left by its own count (bytes received minus bytes acknowledged), so the app never waits for an `ack` the relay has no reason to send. A body shorter than 1 MiB, or the tail of a longer one, is acknowledged only when the window is that tight. Nothing is acknowledged after the app sends `end`.
 - The relay enforces the window with the acks it has sent. A binary frame that would pass `windowBytes` unacknowledged is dropped, and the relay sends `err` `window_exceeded` with the `id` and aborts the response. An app that follows the rule is never counted over, because it has seen at most the acks the relay sent.
 - Acknowledged bytes have drained, so the relay holds at most `windowBytes` of undrained payload per stream.
 
@@ -310,4 +314,4 @@ The contract version, stated once in [README.md](README.md) with the rule for ch
 
 - A minor version adds: a new optional field, a new frame type, a new error code, a new route. Peers ignore what they do not know.
 - A major version changes meaning: removing or renaming a field or frame type, changing a field's type, the byte layout of a binary frame, the flow-control rule, or the meaning of a status, close code or `X-Culvert` value. It also changes the protocol number, and a relay that does not support the requested number answers 426.
-- Any change to a frame or to a route MinusPod calls bumps the contract version.
+- Changes to frame formats or client-visible route semantics bump the contract version. Server input hardening that requires no new client behavior does not. Refusing an oversized `req` before forwarding it is such hardening; the contract remains 0.3.0 and MinusPod's minimum stays 0.1.0.

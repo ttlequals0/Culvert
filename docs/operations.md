@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-Day-two work on a running relay. All admin examples assume `ADMIN_TOKEN` is set in the shell and every route takes `Authorization: Bearer <ADMIN_TOKEN>`. Nothing here has run against Cloudflare yet ([status.md](status.md)).
+Day-two work on a running relay. All admin examples assume `ADMIN_TOKEN` is set in the shell and every route takes `Authorization: Bearer <ADMIN_TOKEN>`. Recorded deployed checks and remaining gaps are in [status.md](status.md).
 
 ## Contents
 
@@ -37,7 +37,7 @@ Reading them:
   | Cap | Estimate |
   |---|---|
   | `worker_requests` | Relayed [listener](glossary.md#listener) requests. Requests the Worker answered alone are left out. |
-  | `durable_object_requests` | Requests plus bytes divided by `CHUNK_BYTES`, times 20, for incoming frames |
+  | `durable_object_requests` | Requests plus bytes divided by (`CHUNK_BYTES` times 20), rounded down, for incoming frames |
   | `durable_object_duration` | Active seconds times 0.125 GB (128 MB) |
   | `d1_writes` | At least one per instance with traffic, plus one per instance seen today |
 
@@ -56,7 +56,7 @@ curl -s -H "Authorization: Bearer $ADMIN_TOKEN" https://relay.example.com/admin/
 
 ## Kill switch
 
-Use it to stop all traffic, for example when a cap is about to be hit. To stop one instance or network, [ban](#bans-and-takedowns) it instead: a ban is immediate and closes that instance's socket with 4002.
+Use it to stop all traffic, for example when a cap is about to be hit. To stop one instance or network, [ban](#bans-and-takedowns) it instead: a ban refuses new listener requests immediately. Socket closure with 4002 depends on notification or the next object check.
 
 Caution: while the switch is on, every listener and every connect gets 429, including instances that did nothing wrong. Lift it as soon as the cause is dealt with.
 
@@ -77,7 +77,7 @@ curl -s -H "Authorization: Bearer $ADMIN_TOKEN" https://relay.example.com/admin/
 Send `{"enabled": false}` to lift it.
 
 - The answer and `GET /admin/v1/limits` report `killSwitchVar`, `killSwitchRuntime` and `killSwitch`, the effective value. If the var is `true`, the effective value stays `true` after the flag is cleared. Clear the var with a deploy.
-- A client that honors `Retry-After` is back within `KILL_SWITCH_RETRY_S` of the lift. MinusPod's handling is untested.
+- A client that honors `Retry-After` is back within `KILL_SWITCH_RETRY_S` of the lift. MinusPod honors a connect 429 delay, clamped to 60 through 86400 seconds.
 - Instances see a refused connect as 429 and show the limited state. `/v1/health`, `/v1/contract` and the admin routes keep answering.
 - When D1 fails, the switch check lets a connect through so a known instance can reconnect. A listener request gets 503.
 - Setting the var needs a deploy, which ends every instance socket.
@@ -128,7 +128,7 @@ curl -s -X POST https://relay.example.com/admin/v1/bans/tokens/<token-hash> \
   -d '{"reason": "abuse"}'
 ```
 
-- A network hash is the salted hash of the address an instance connected from, an IPv6 address cut to its /48. A [network ban](glossary.md#network-ban) refuses new connects from it and closes the sockets of up to 500 registered instances whose last connect came from it. It needs `IP_HASH_SECRET`, and rotating that secret voids existing network bans ([below](#rotating-secrets)).
+- A network hash is the salted hash of the address an instance connected from, an IPv6 address cut to its /48. A [network ban](glossary.md#network-ban) refuses new connects and mirrors the ban to every matching nonexpired instance row. It attempts immediate socket notification for up to 500 instances. It needs `IP_HASH_SECRET`, and rotating that secret voids existing network bans ([below](#rotating-secrets)).
 - Only `GET /admin/v1/bans` and the from-instance answer return a network hash, so the from-instance route lets you stop one instance's whole network without handling it. Keep its `hash` to lift the ban.
 - From-instance errors: 404 `not_found` for an unknown or expired token hash, and 409 `no_network_recorded` when the instance has none on record (it connected in development, or without a usable `IP_HASH_SECRET`), in which case nothing is banned and the instance can be banned by token hash.
 - Other errors on every ban route: 422 `invalid_reason`, and 401 for a bad token.
@@ -170,7 +170,7 @@ Delivery:
 
 - Each cap level and each spike goes out once per UTC day. The over-limit notice goes out again only when its count rises.
 - An event name goes out at most 5 times per UTC hour. The sixth sends one `Notifications Suppressed` notice and the rest are dropped.
-- A receiver that fails (network error or status 500 or above) is tried twice and then skipped. Any status below 500 counts as delivered.
+- A receiver that fails (network error or status 500 or above) is tried twice and then skipped. Other statuses below 500 count as delivered; redirects fail without retry.
 - The once-per-day marker is written before the send, so a notice the receiver missed is not retried and is lost for the day.
 - Totals are the estimates above, so a notice can lag by up to an hour.
 
@@ -207,7 +207,7 @@ Caution: rotating `IP_HASH_SECRET` is destructive. Do it only if the old value l
 | Field | Value |
 |---|---|
 | `ts` | The UTC time rounded down to the hour |
-| `route` | `worker`, `listener`, `connect`, `admin`, `alarm`, `scheduled`, `socket` or `object` |
+| `route` | `worker`, `listener`, `connect`, `admin`, `add`, `alarm`, `scheduled`, `socket` or `object` |
 | `status` | An HTTP status, or 200 or 500 for an alarm |
 | `bytes` | Bytes relayed, 0 where none apply |
 | `error` | The `X-Culvert` value, an error class or an exception type name. Empty when none. A database error logs only the exception type name. |
@@ -218,15 +218,15 @@ A line never holds a path, query, token, token hash, listener address, user agen
 
 | What is lost | What listeners and instances see | What to do |
 |---|---|---|
-| D1 `instances` row or table | Listeners of an affected instance get 404 until its next connect or daily check, at most a day. The object then writes the row back, with its overrides. | Nothing. Re-run the migrations if the table itself is gone. |
+| D1 `instances` row or table | A missing row gives listeners 404 until repair. A missing table gives 503 until it is recreated. The object then writes the row back, with its overrides. | Nothing. Re-run the migrations if the table itself is gone. |
 | D1 `bans` | Bans no longer apply. Each object clears its ban flag when it reconciles. | Set the bans again. |
 | D1 `usage` or `relay_counters` | Metrics and health counts restart from zero | Nothing |
 | D1 `relay_settings` | The runtime kill switch turns off. The var still applies. | Set the flag again if it was on. |
 | A Durable Object's storage | Nothing. The instance registers again on its next connect, checked against D1. | Nothing |
-| D1 row and object storage for one address | The next connect registers as new. Only a [tombstone](glossary.md#tombstone) survives. | Nothing |
+| D1 row and object storage for one address | The next connect registers as new. A tombstone protects the address only while a copy remains. | Nothing |
 | The instance's values, backup available | Feeds fail while the server is down, then resume on the same URLs | Restore the backup with the saved encryption key |
-| The instance's values, no backup, or encryption key lost | Every remote feed fails. Old URLs answer 503, then 410 after expiry. | Enable Culvert again and re-add feeds from the remote OPML |
-| Database restored from before a reset | The relay rejects the connection | Enable again and re-add feeds |
+| The instance's values, no backup, or encryption key lost | Every remote feed fails. Old URLs answer 503, then 410 after expiry. | Use Reset address and re-add feeds from the remote OPML |
+| Database restored from before a reset or rotation | A rotated secret may be rejected; an old address may reconnect until expiry | Restore a current backup or use Reset address and re-add feeds |
 | The same backup on two machines | Feeds flap as each connect closes the other (repeated 4001) | Turn Culvert off on one |
 
-The relay holds nothing a user needs back. Old URLs cannot be redirected to new ones, because without the secret nobody can prove they owned the old address. D1 has point-in-time restore, 7 days on the free plan, and a daily export is optional because nothing in D1 is irreplaceable.
+The relay holds nothing a user needs back. Old URLs cannot be redirected to new ones, because without the secret nobody can prove they owned the old address. D1 has [point-in-time restore](https://developers.cloudflare.com/d1/platform/limits/), 7 days on the free plan, and a daily export is optional because nothing in D1 is irreplaceable.
