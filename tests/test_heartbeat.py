@@ -2,7 +2,7 @@ import json
 from dataclasses import replace
 
 import pytest
-from rig import Rig, connect_headers, open_get, run
+from rig import Rig, connect_headers, open_get, res, run
 
 from app.config import DEFAULT_LIMITS, DEFAULT_RETENTION, Limits, Settings, settings_from_vars
 from app.contract import PING_TEXT, PONG_TEXT, CloseCode, validate_frame
@@ -24,7 +24,7 @@ class Clock:
 def core_with_clock() -> tuple[RelayCore, Clock]:
     clock = Clock()
     rig = Rig()
-    return RelayCore(rig.store(), rig.db, rig.settings, wall=clock), clock
+    return RelayCore(rig.store(), rig.db, rig.settings, clock, wall=clock), clock
 
 
 def test_the_wire_words_are_ping_and_pong() -> None:
@@ -97,6 +97,46 @@ def test_a_fresh_ping_is_not_stale_and_the_limit_itself_is_not_either() -> None:
 def test_a_ping_older_than_the_limit_is_stale() -> None:
     core, clock = core_with_clock()
     assert core.heartbeat_stale(clock.now - STALE_AFTER - 0.5) is True
+
+
+def test_a_stale_ping_with_a_recent_body_frame_is_not_stale() -> None:
+    core, clock = core_with_clock()
+    stream = open_get(core)
+    res(core, stream.id)
+    clock.now += 5
+    core.on_binary(stream.id, 4 + 10)
+    assert core.heartbeat_stale(clock.now - STALE_AFTER - 5) is False
+    assert core._streams.get(stream.id) is not None
+
+
+def test_a_stale_ping_and_no_frame_within_the_limit_is_stale() -> None:
+    core, clock = core_with_clock()
+    stream = open_get(core)
+    res(core, stream.id)
+    ping = clock.now
+    clock.now += STALE_AFTER + 1
+    assert core.heartbeat_stale(ping) is True
+
+
+def test_a_never_pinged_socket_is_not_checked_whatever_frames_arrived() -> None:
+    core, clock = core_with_clock()
+    open_get(core)
+    clock.now += 10 * STALE_AFTER
+    assert core.heartbeat_stale(None) is False
+    core.on_text("{}")
+    clock.now += 10 * STALE_AFTER
+    assert core.heartbeat_stale(None) is False
+
+
+def test_a_stale_ping_with_a_stream_that_just_got_a_frame_is_not_stale() -> None:
+    core, clock = core_with_clock()
+    stream = open_get(core)
+    res(core, stream.id)
+    ping = clock.now
+    clock.now += STALE_AFTER + 1
+    core._frame_at = None  # as after a wake: only the stream's own frame time is known
+    core._streams.get(stream.id).app_at = core._clock()  # type: ignore[union-attr]
+    assert core.heartbeat_stale(ping) is False
 
 
 def test_a_stale_socket_is_closed_and_the_listener_gets_the_offline_answer() -> None:
