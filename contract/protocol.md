@@ -260,8 +260,8 @@ The relay reports its limits in `ready`. The defaults:
 | Text frame from the app | 65536 bytes (`TEXT_FRAME_BYTES`) |
 | Wasted frames per socket | 200 per hour (`WASTED_FRAMES_PER_HOUR`) |
 | Rotations per socket | 5 (`ROTATIONS_PER_SOCKET`) |
-| Daily requests per instance | 2000, provisional |
-| Daily bytes per instance | 2 GiB, provisional |
+| Daily requests per instance | 10000, provisional |
+| Daily bytes per instance | 5 GiB, provisional |
 | Registrations per network per day | 5, provisional |
 | Time to `res` | 30 seconds |
 | Ack interval | 1048576 bytes (1 MiB) drained |

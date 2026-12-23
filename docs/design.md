@@ -84,5 +84,5 @@ The app side lives in the MinusPod repository on a feature branch that merges at
 
 ## Open items
 
-- **OPEN**: default values for the daily thresholds and the registration limit. The shipped values (2000 requests and 2 GiB per instance per day, 5 registrations per network per day) are provisional and are set after the load test.
+- **OPEN**: default values for the daily thresholds and the registration limit. The shipped values (10000 requests and 5 GiB per instance per day, 5 registrations per network per day) are provisional and are set after the load test. The daily limits were raised from 2000 requests and 2 GiB after the first days of real use.
 - **VERIFY** on the deployed relay: [status.md](status.md#not-verified-on-the-deployed-runtime) lists each.

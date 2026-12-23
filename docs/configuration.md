@@ -31,7 +31,7 @@ Caution: a deploy ends every instance socket with no close frame. Instances reco
 
 ## Provisional limits
 
-`DAILY_REQUESTS`, `DAILY_BYTES` and `REGISTRATIONS_PER_IP_DAY` are conservative placeholders until the load test sets them ([design.md](design.md#open-items)). `GET /admin/v1/limits` reports `provisional: true`. The stream, window, chunk and timeout defaults are specified and not provisional. The daily numbers are not part of the contract.
+`DAILY_REQUESTS`, `DAILY_BYTES` and `REGISTRATIONS_PER_IP_DAY` are provisional until the load test sets them ([design.md](design.md#open-items)). `GET /admin/v1/limits` reports `provisional: true`. The stream, window, chunk and timeout defaults are specified and not provisional. The daily numbers are not part of the contract.
 
 ## Per-instance overrides
 

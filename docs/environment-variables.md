@@ -27,8 +27,8 @@ Every Worker var and secret. Defaults come from `backend/app/config.py` and appl
 | `USAGE_RETENTION_DAYS` | 30 | 30 | days | Days of `usage` rows and relay counters kept. |
 | `TOMBSTONE_RETENTION_DAYS` | unset | unset | days | When set, a [tombstone](glossary.md#tombstone) is deleted this many days after expiry and the address can be claimed again. Unset keeps tombstones. |
 | `IDLE_EXPIRY_SECONDS` | unset | unset | seconds | Overrides the idle period for local runs that need to see an expiry. Do not set it in production. |
-| `DAILY_REQUESTS` | 2000 | 2000 | requests per UTC day | Per instance. Provisional. |
-| `DAILY_BYTES` | 2147483648 | 2147483648 | bytes per UTC day | Per instance (2 GiB). Provisional. |
+| `DAILY_REQUESTS` | 10000 | 10000 | requests per UTC day | Per instance. Provisional. |
+| `DAILY_BYTES` | 5368709120 | 5368709120 | bytes per UTC day | Per instance (5 GiB). Provisional. |
 | `REGISTRATIONS_PER_IP_DAY` | 5 | 5 | registrations per UTC day | Per network. Provisional. |
 | `KILL_SWITCH` | false | false | switch | While true, every listener request and connect answers 429, whatever the runtime flag says. |
 | `KILL_SWITCH_RETRY_S` | 900 | 900 | seconds | `Retry-After` on a 429 from the [kill switch](glossary.md#kill-switch). |

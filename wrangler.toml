@@ -59,8 +59,8 @@ HEARTBEAT_STALE_AFTER_S = 60
 IDLE_EXPIRY_DAYS = 90
 USAGE_RETENTION_DAYS = 30
 # TOMBSTONE_RETENTION_DAYS is unset: tombstones are kept until removed by hand.
-DAILY_REQUESTS = 2000
-DAILY_BYTES = 2147483648
+DAILY_REQUESTS = 10000
+DAILY_BYTES = 5368709120
 REGISTRATIONS_PER_IP_DAY = 5
 # Set to true to refuse every listener request and connect with 429 until it is set back.
 KILL_SWITCH = false
