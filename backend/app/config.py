@@ -60,8 +60,8 @@ class Retention:
 class Quotas:
     """Per-instance daily thresholds and the registration limit. Provisional until the load test."""
 
-    daily_requests: int = 2000
-    daily_bytes: int = 2 * 1024 * MIB
+    daily_requests: int = 10000
+    daily_bytes: int = 5 * 1024 * MIB
     registrations_per_ip_day: int = 5
     kill_switch: bool = False
     # Retry-After for a refusal by the kill switch: short, so clients return soon after it is cleared.

@@ -26,6 +26,7 @@ has its own version, in `contract/README.md`.
 
 ### Changed
 
+- The default daily limits per instance are now 10,000 requests (`DAILY_REQUESTS`, was 2,000) and 5 GiB (`DAILY_BYTES`, was 2 GiB). An instance reached the request limit with about half of its byte limit unused. Both values are still provisional.
 - Every admin response, success or error, carries `Cache-Control: no-store`. Before, only error answers did. `contract/admin-openapi.json` documents the header on 200 responses. The contract version does not change.
 - The documentation follows the MinusPod layout: an index, how it works, installation, deployment, configuration, environment variables, API, security, troubleshooting, limitations, releasing, contributing and a glossary. `contract/openapi.json` and `contract/admin-openapi.json` now describe the 308 to https, the 500 `internal_error`, `Cache-Control: no-store` and every public route's methods.
 

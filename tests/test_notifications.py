@@ -147,7 +147,8 @@ def test_a_registration_spike_and_instances_over_their_limit_are_counts_only() -
             "threshold",
         }
         await ops.db.execute(
-            "INSERT INTO usage VALUES (?, ?, 9999, 0, 0, 1)", ["b" * 64, ops.today]
+            "INSERT INTO usage VALUES (?, ?, ?, 0, 0, 1)",
+            ["b" * 64, ops.today, ops.settings.quotas.daily_requests],
         )
         await maintenance.notify(ops.db, ops.settings, HOOK, sender, ops.now + 120)
         assert sender.events().count(notifications.EVENT_INSTANCES_OVER_LIMIT) == 2  # 1 then 2
