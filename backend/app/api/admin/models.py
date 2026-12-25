@@ -87,6 +87,7 @@ class Health(BaseModel):
     version: str
     environment: str
     day: str
+    instancesTotal: int
     instancesSeenToday: int
     instancesWithTrafficToday: int
     listenerRequestsToday: int

@@ -21,14 +21,14 @@ Day-two work on a running relay. All admin examples assume `ADMIN_TOKEN` is set 
 |---|---|
 | `GET /v1/health` | `status`, `environment`, `version`, `protocol`. No token. Used by the deploy check. |
 | `GET /v1/contract` | The [contract version](glossary.md#contract-version), server version, `maxStreams`, `windowBytes`, `chunkBytes` and `idleExpiryDays`. No token. |
-| `GET /admin/v1/health` | `instancesSeenToday`, `instancesWithTrafficToday`, `listenerRequestsToday`, `errorsToday` by class and `errorPercentToday` |
+| `GET /admin/v1/health` | `instancesTotal`, `instancesSeenToday`, `instancesWithTrafficToday`, `listenerRequestsToday`, `errorsToday` by class and `errorPercentToday` |
 | `GET /admin/v1/metrics` | Today's totals against the caps, and the 20 busiest instances by bytes |
 | `GET /admin/v1/limits` | The Worker defaults, the [kill switch](glossary.md#kill-switch) (var, runtime flag, effective value) and `provisional` |
 
 Reading them:
 
 - There is no live socket count: an object cannot be enumerated, and a write at every connect would spend the [D1](glossary.md#d1) write cap.
-- `instancesSeenToday` counts non-expired instances whose last-connected day is today, set by a connect or the daily check while connected, so a long-lived socket can show up to a check interval late. `instancesWithTrafficToday` counts instances with a `usage` row today.
+- `instancesTotal` counts every registered instance that has not expired, banned ones included, so it matches the population `instancesSeenToday` is drawn from. `instancesSeenToday` counts non-expired instances whose last-connected day is today, set by a connect or the daily check while connected, so a long-lived socket can show up to a check interval late. `instancesWithTrafficToday` counts instances with a `usage` row today.
 - `errorsToday` counts only requests that reached a [Durable Object](glossary.md#durable-object), by class: `offline`, `limited`, `timeout`, `origin_error`, `stalled`, `idle`, `lifetime`, `socket_closed`, `window_exceeded` and the other codes in [protocol.md](../contract/protocol.md#error-codes). A 404, 410 or ban answered by the Worker is not counted.
 - `listenerRequestsToday` is the flushed request count plus the `offline` and `limited` errors. `errorPercentToday` is each class as a percent of it.
 - Everything comes from rows the objects flush to D1, so it lags by up to `FLUSH_INTERVAL_S`. `lagSeconds` reports it.

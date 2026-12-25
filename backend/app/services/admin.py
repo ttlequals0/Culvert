@@ -205,7 +205,7 @@ async def instance_view(ctx: AdminContext, token_hash: str) -> dict[str, object]
 async def health(ctx: AdminContext, version: str) -> dict[str, object]:
     """Liveness plus what the stored counts say. There is no live socket count: see the docs."""
     day = day_of(ctx.now)
-    seen = await ctx.db.fetch_one(maintenance.CONNECTED_SQL, [day])
+    instances = await ctx.db.fetch_one(maintenance.TOTAL_AND_CONNECTED_SQL, [day])
     traffic = await ctx.db.fetch_one("SELECT COUNT(*) AS n FROM usage WHERE day = ?", [day])
     requests = await ctx.db.fetch_one(
         "SELECT COALESCE(SUM(requests), 0) AS n FROM usage WHERE day = ?", [day]
@@ -222,7 +222,8 @@ async def health(ctx: AdminContext, version: str) -> dict[str, object]:
         "version": version,
         "environment": ctx.settings.environment,
         "day": day,
-        "instancesSeenToday": int(seen["n"]) if seen else 0,
+        "instancesTotal": int(instances["total"]) if instances else 0,
+        "instancesSeenToday": int(instances["connected"]) if instances else 0,
         "instancesWithTrafficToday": int(traffic["n"]) if traffic else 0,
         "listenerRequestsToday": reached,
         "errorsToday": errors,
