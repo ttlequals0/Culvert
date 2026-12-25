@@ -32,6 +32,10 @@ OVER_LIMIT_SQL = (
 )
 REGISTERED_SQL = "SELECT COUNT(*) AS n FROM instances WHERE registered_day = ?"
 CONNECTED_SQL = "SELECT COUNT(*) AS n FROM instances WHERE last_connected_day = ? AND tombstone = 0"
+TOTAL_AND_CONNECTED_SQL = (
+    "SELECT COUNT(*) AS total, COALESCE(SUM(last_connected_day = ?), 0) AS connected "
+    "FROM instances WHERE tombstone = 0"
+)
 
 
 @dataclass(frozen=True)

@@ -371,12 +371,33 @@ def test_health_and_metrics_read_the_flushed_usage() -> None:
         assert health["status"] == "ok" and health["errorsToday"] == {"offline": 10}
         assert health["listenerRequestsToday"] == 50
         assert health["errorPercentToday"] == {"offline": 20.0}
+        assert health["instancesTotal"] == 0 and health["instancesSeenToday"] == 0
         _, metrics = await call(ops, "GET", "/admin/v1/metrics")
         caps = {c["cap"]: c for c in metrics["caps"]}
         assert caps["durable_object_duration"]["used"] == 450.0  # 3600 s at 128 MB
         assert caps["worker_requests"]["used"] == 40
         assert metrics["instances"][0]["tokenHash"] == TOKEN_HASH
         assert metrics["estimated"] is True
+
+    run(ops, work)
+
+
+def test_health_counts_every_non_expired_instance_banned_ones_included() -> None:
+    ops = Ops()
+
+    async def work() -> None:
+        sql = (
+            "INSERT INTO instances (token_hash, secret_hash, registered_day, last_connected_day,"
+            " tombstone, banned) VALUES (?, ?, ?, ?, ?, ?)"
+        )
+        rows = [(0, 0, ops.today), (0, 1, "2020-01-01"), (1, 0, ops.today)]
+        for n, (tombstone, banned, seen) in enumerate(rows):
+            await ops.db.execute(
+                sql, [f"{n:064d}", "f" * 64, "2020-01-01", seen, tombstone, banned]
+            )
+        _, health = await call(ops, "GET", "/admin/v1/health")
+        assert health["instancesTotal"] == 2
+        assert health["instancesSeenToday"] == 1
 
     run(ops, work)
 
