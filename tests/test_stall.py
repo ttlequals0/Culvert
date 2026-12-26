@@ -7,7 +7,7 @@ from rig import Rig, open_get, res, texts
 from app.config import DEFAULT_LIMITS, Settings
 from app.core import failures
 from app.core.pending import PendingTable
-from app.core.relay_object import Abort, RelayCore, Write
+from app.core.relay_object import Abort, End, RelayCore, Write
 
 LIMIT = 60
 
@@ -66,6 +66,31 @@ def test_a_stalled_stream_is_cancelled_aborted_and_frees_its_slot() -> None:
     assert texts(actions) == [{"type": "cancel", "id": sid}]
     assert Abort(sid, 200, 100, "stalled") in actions
     assert core.open_stream("GET", "/y", "", {}.get, "203.0.113.7", True) != failures.LIMITED
+    assert core.stall_delay(core.epoch, sid) is None
+
+
+def test_end_keeps_the_slot_and_stall_deadline_until_the_listener_drains() -> None:
+    core, clock = setup(max_streams=1)
+    sid = body_stream(core)
+    core.on_binary(sid, 104)
+    assert core.on_text(json.dumps({"type": "end", "id": sid})) == []
+    assert core.open_stream("GET", "/y", "", {}.get, "203.0.113.7", True) == failures.LIMITED
+    clock.now += LIMIT
+    assert core.stall_delay(core.epoch, sid) == 0
+    assert Abort(sid, 200, 100, "stalled") in core.on_stalled(core.epoch, sid)
+    assert core.on_drained(core.epoch, sid, 100) == []
+    assert open_get(core).id != sid
+
+
+def test_end_finishes_only_after_the_last_buffered_byte_drains() -> None:
+    core, clock = setup()
+    sid = body_stream(core)
+    core.on_binary(sid, 104)
+    core.on_text(json.dumps({"type": "end", "id": sid}))
+    clock.now += LIMIT / 2
+    assert core.on_drained(core.epoch, sid, 99) == []
+    assert core.stall_delay(core.epoch, sid) is not None
+    assert core.on_drained(core.epoch, sid, 1) == [End(sid, 200, 100)]
     assert core.stall_delay(core.epoch, sid) is None
 
 

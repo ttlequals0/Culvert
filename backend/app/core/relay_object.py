@@ -34,7 +34,8 @@ KEY_EPOCH = "epoch"
 WASTE_WINDOW_S = 3600
 MIN_STATUS = 200
 MAX_STATUS = 599
-NO_BODY_STATUSES = (204, 304)
+NO_BODY_STATUSES = (204, 205, 304)
+MAX_REQUEST_FRAME_BYTES = 65536
 
 
 @dataclass(frozen=True)
@@ -371,14 +372,17 @@ class RelayCore:
         if refusal is not None:
             self._count_error(failures.error_class(refusal), now)
             return refusal
+        headers = frames.forwarded_headers(get_header, FORWARDED_HEADERS)
+        text = frames.req(self._streams.next_id, method, path, query, headers, client_ip)
+        if len(text.encode("utf-8")) > MAX_REQUEST_FRAME_BYTES:
+            self._count_error("other", now)
+            return failures.BAD_REQUEST
         stream = self._streams.open(method)
         stream.opened_at = self._clock()
         stream.app_at = stream.opened_at
         self._counters.request(now)
         self._counters.streams_changed(len(self._streams), now)
         self._dirty = True
-        headers = frames.forwarded_headers(get_header, FORWARDED_HEADERS)
-        text = frames.req(stream.id, method, path, query, headers, client_ip)
         self._note_traffic(now)
         return Opened(stream.id, [SendText(text)])
 
@@ -459,7 +463,11 @@ class RelayCore:
         stream = self._streams.get(stream_id)
         if stream is None:
             return self._within_budget(self._unknown(stream_id))
-        if stream.state is StreamState.OPEN:
+        if (
+            stream.state in (StreamState.OPEN, StreamState.DRAINING)
+            or stream.method == "HEAD"
+            or stream.status in NO_BODY_STATUSES
+        ):
             return self._within_budget(self._order_error(stream))
         payload = size - frames.ID_BYTES
         if stream.unacked + payload > self.settings.limits.window_bytes:
@@ -490,6 +498,11 @@ class RelayCore:
         if stream is None:
             return []
         stream.drained += nbytes
+        if stream.state is StreamState.DRAINING:
+            if stream.drained == stream.received:
+                self._close(stream_id)
+                return [End(stream_id, stream.status, stream.received)]
+            return []
         limits = self.settings.limits
         report = stream.unreported
         app_may_block = stream.unacked + limits.chunk_bytes > limits.window_bytes
@@ -727,8 +740,11 @@ class RelayCore:
         stream = self._streams.get(stream_id)
         if stream is None:
             return self._unknown(stream_id)
-        if stream.state is StreamState.OPEN:
+        if stream.state in (StreamState.OPEN, StreamState.DRAINING):
             return self._order_error(stream)
+        if stream.received != stream.drained:
+            stream.state = StreamState.DRAINING
+            return []
         self._close(stream_id)
         return [End(stream_id, stream.status, stream.received)]
 

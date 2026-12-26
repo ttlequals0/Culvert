@@ -54,7 +54,7 @@ The page at `/add` is the same for everyone and is not tied to a server. The fee
 
 ## Logs
 
-The Worker turns Cloudflare's per-request invocation logs and traces off, and a test pins that setting in `wrangler.toml`. Its own log lines hold an hour-rounded timestamp, the kind of route, the status, the byte count and an error class. They never hold a path, a query string, a token, a token hash, a listener IP address, a user agent or a range.
+The Worker configuration disables Cloudflare's per-request invocation logs and traces, and a test pins that setting in `wrangler.toml`. Its own log lines hold an hour-rounded timestamp, the kind of route, the status, the byte count and an error class. They never hold a path, a query string, a token, a token hash, a listener IP address, a user agent or a range.
 
 Cloudflare keeps its own analytics for the zone, which the project does not control. On the free plan that includes a sample of requests from up to the last 31 days. A sampled request can show the listener's IP address, the user agent and the path, which holds the address token and a slug hash. Cloudflare's documentation does not say whether the query string, which holds the feed key, is included, so treat it as visible there.
 

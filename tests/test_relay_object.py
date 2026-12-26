@@ -10,6 +10,7 @@ from app.core import failures
 from app.core.identity import sha256_hex
 from app.core.instances import lookup
 from app.core.relay_object import (
+    MAX_REQUEST_FRAME_BYTES,
     Abort,
     CloseCurrent,
     ClosePrevious,
@@ -20,6 +21,24 @@ from app.core.relay_object import (
     RelayCore,
     Write,
 )
+
+
+def test_oversized_requests_do_not_open_a_stream_or_disrupt_existing_streams() -> None:
+    core = Rig().core()
+    existing = open_get(core)
+    next_id = core.next_id
+    for headers, query in (
+        ({"user-agent": "x" * MAX_REQUEST_FRAME_BYTES}, ""),
+        ({}, "key=" + "x" * MAX_REQUEST_FRAME_BYTES),
+        ({"user-agent": "\u00ff" * (MAX_REQUEST_FRAME_BYTES // 2)}, ""),
+    ):
+        assert (
+            core.open_stream("GET", "/x", query, headers.get, "203.0.113.7", True)
+            == failures.BAD_REQUEST
+        )
+        assert core.next_id == next_id
+    assert res(core, existing.id)[0].status == 200
+    assert open_get(core).id == next_id
 
 
 def test_first_connect_registers_in_both_stores() -> None:
@@ -196,7 +215,9 @@ def test_stream_runs_open_headed_body_ended() -> None:
     assert stream.state.value == "headed"
     assert core.on_binary(sid, 4 + 10) == [Write(sid, 10)]
     assert stream.state.value == "body" and stream.received == 10 and stream.unacked == 10
-    assert core.on_text(json.dumps({"type": "end", "id": sid})) == [End(sid, 206, 10)]
+    assert core.on_text(json.dumps({"type": "end", "id": sid})) == []
+    assert stream.state.value == "draining"
+    assert core.on_drained(core.epoch, sid, 10) == [End(sid, 206, 10)]
     assert sid not in core._streams
 
 
@@ -369,10 +390,23 @@ def test_head_requests_and_bodiless_statuses_carry_no_body() -> None:
     opened = core.open_stream("HEAD", "/x", "", {}.get, "", True)
     assert isinstance(opened, Opened)
     assert res(core, opened.id, 200) == [Head(opened.id, 200, {}, False)]
-    sid = open_get(core).id
-    assert res(core, sid, 304) == [Head(sid, 304, {}, False)]
+    for status in (204, 205, 304):
+        sid = open_get(core).id
+        assert res(core, sid, status) == [Head(sid, status, {}, False)]
     sid = open_get(core).id
     assert res(core, sid, 302) == [Head(sid, 302, {}, True)]
+
+
+def test_bodyless_responses_reject_binary_data_and_release_the_stream() -> None:
+    core = Rig().core()
+    for method, status in (("HEAD", 200), ("GET", 204), ("GET", 205), ("GET", 304)):
+        opened = core.open_stream(method, "/x", "", {}.get, "", True)
+        assert isinstance(opened, Opened)
+        res(core, opened.id, status)
+        actions = core.on_binary(opened.id, 5)
+        assert texts(actions) == [{"type": "err", "id": opened.id, "code": "internal"}]
+        assert Abort(opened.id, status, 0, "internal") in actions
+        assert opened.id not in core._streams
 
 
 def test_stream_cap_answers_429_until_a_slot_frees() -> None:

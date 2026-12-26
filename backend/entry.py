@@ -521,8 +521,10 @@ class Relay(DurableObject):  # type: ignore[misc]
                 return
             size = int(message.byteLength)
             stream_id = DataView.new(message).getUint32(0, False) if size >= 4 else 0
-            payload = Uint8Array.new(message, 4)
             actions = self.core.on_binary(stream_id, size, epoch)
+            payload = (
+                Uint8Array.new(message, 4) if any(isinstance(a, Write) for a in actions) else None
+            )
             await self.run(actions, epoch, origin=ws, buffer=payload)
             await self.arm()
         except Exception as exc:

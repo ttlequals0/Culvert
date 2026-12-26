@@ -16,6 +16,7 @@ from app.core import bans, instances
 from app.core.bans import BanKind
 from app.core.database import Database, Params, Row
 from app.core.identity import sha256_hex
+from app.core.streams import StreamState
 from relay_harness import Harness
 
 FIXTURES = Path(__file__).resolve().parent.parent / "contract" / "fixtures"
@@ -143,6 +144,14 @@ async def replay(name: str) -> None:
             if stream is not None:
                 streams[step["stream"]] = stream
         elif kind == "http_response":
+            core = harness.cores.get(token_hash)
+            stream = core._streams.get(streams.get(step.get("stream"), -1)) if core else None
+            if core is not None and stream is not None and stream.state is StreamState.DRAINING:
+                harness.apply(
+                    token_hash,
+                    core.on_drained(core.epoch, stream.id, stream.received - stream.drained),
+                    None,
+                )
             _, _, status, headers, body = expect_event(harness, "response")
             assert status == step["status"], where
             assert headers == step["headers"], where

@@ -15,7 +15,7 @@
 - Resetting the address, or changing the relay hostname, breaks every remote subscription.
 - A subscription moved between local and remote must be re-added in the podcast app.
 - Limits are best effort. An object evicted mid-stream loses that stream's counts, and a frame in flight can pass the byte limit by one chunk.
-- The relay serves only feeds, audio, artwork, transcripts, chapters and the OPML export, with GET and HEAD. It has no accounts and no sign-up.
+- The relay serves only feeds, audio, artwork, transcripts and chapters, with GET and HEAD. It has no accounts and no sign-up.
 
 ## Free-plan caps
 
@@ -32,7 +32,7 @@ As understood from Cloudflare's published limits. Check them against the current
 | Cron triggers | 5 per account. Culvert uses one. |
 
 - A connected, idle instance costs nothing while [hibernated](glossary.md#hibernation).
-- Workers do not limit response body size, so an episode of any size streams through. The 100 MB limit applies to request bodies only. A WebSocket message may be up to 32 MiB, and frames here are 256 KiB.
+- Workers do not limit response body size, but Culvert's daily byte limit and stream lifetime still apply. The 100 MB limit applies to request bodies only. A WebSocket message may be up to 32 MiB, and frames here are 256 KiB.
 - Moving to a paid plan needs no code or URL change ([configuration.md](configuration.md#moving-to-a-paid-plan)).
 - Cloudflare enforces its terms per account, and its large-file exemption is written around content hosted on Cloudflare, so passing audio through a Worker from an outside origin is not clearly covered ([design.md](design.md#access-and-hosting)).
 
@@ -42,11 +42,10 @@ As understood from Cloudflare's published limits. Check them against the current
 - There is no live socket count. The admin health route reports instances seen today.
 - The kill switch does not close open sockets. Their requests are refused at the Worker, and the sockets close when the instance disconnects.
 - Clearing the `KILL_SWITCH` var needs a deploy. Clearing the runtime flag does not.
-- A webhook event that fails delivery is not retried, so a receiver that was down loses that cap level's notice for the day.
+- Webhook delivery makes at most two attempts, with no later retry, so a receiver that was down can lose that day's notice.
 - Metrics and health counts lag by up to `FLUSH_INTERVAL_S` and are estimates. A 404, 410 or ban answered by the Worker is not counted.
 - A ban has no reset time, yet its 429 carries the seconds to the next UTC midnight, so a banned instance retries once a day.
-- A D1 error answers 503 with `Retry-After: 30`. How an app or MinusPod reacts is untested.
-- Only the deploy health check catches a `CHUNK_BYTES` or `ACK_EVERY_BYTES` above `WINDOW_BYTES`, which fails every request.
+- A D1 error answers 503 with `Retry-After: 30`. MinusPod retries connect failures with backoff and honors a 503 retry delay. Listener-app behavior is not verified.
 - Losing the D1 `bans` table lifts every ban.
 - A redeploy and an evicted object end sockets with no close frame, so apps must reconnect on an abnormal close.
-- Pocket Casts publishes no URL length limit and has a known problem with long private feed URLs. Remote URLs stay under 255 characters ([how it works](how-it-works.md#remote-urls)).
+- Pocket Casts publishes no URL length limit and has a known problem with long private feed URLs. The example remote URLs are under 255 characters; longer relay hostnames or episode IDs increase their length ([how it works](how-it-works.md#remote-urls)).

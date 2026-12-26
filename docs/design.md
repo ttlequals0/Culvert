@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-Decisions and the reasons for them. How the relay behaves is in [how-it-works.md](how-it-works.md), and the wire format is in [contract/protocol.md](../contract/protocol.md). Checked against MinusPod 2.104.31 and AdSieve 0.7.1. The official relay hostname is `culvert.minuspod.app`.
+Decisions and the reasons for them. How the relay behaves is in [how-it-works.md](how-it-works.md), and the wire format is in [contract/protocol.md](../contract/protocol.md). MinusPod integration checked against the 2.105.2 checkout; AdSieve 0.7.1 was the original design reference. The official relay hostname is `culvert.minuspod.app`.
 
 Items marked **OPEN** are undecided. Items marked **VERIFY** are facts not yet confirmed by test.
 
@@ -26,16 +26,16 @@ It serves only what a podcast app fetches, over GET and HEAD. It gives no access
 | Topic | Decision | Reason |
 |---|---|---|
 | Platform | Cloudflare Workers and [Durable Objects](glossary.md#durable-object), free plan to start, written in Python | Python keeps the relay maintainable alongside AdSieve. TypeScript is lighter per event, but the load test decides whether a fallback is needed. |
-| Identity | Three separate values: [route token](glossary.md#route-token), [instance secret](glossary.md#instance-secret), [show-name key](glossary.md#show-name-key). The AdSieve ID is not reused. | Separate values let the secret rotate without changing URLs, and keep pattern submissions unlinkable from listening traffic. |
+| Identity | Three separate values: [route token](glossary.md#route-token), [instance secret](glossary.md#instance-secret), [show-name key](glossary.md#show-name-key). The AdSieve ID is not reused. | Separate values let the secret rotate without changing URLs and avoid sharing an identifier with AdSieve. |
 | [Trust on first use](glossary.md#trust-on-first-use) | The relay issues nothing. The first connect states a secret. | No sign-up, no accounts. |
 | [Slug hash](glossary.md#slug-hash) key | A separate local key, not the token or the secret | The token is public, so show names could be guessed and confirmed. The secret would tie URLs to [rotation](glossary.md#rotation). |
 | Route token | Independent of the secret | Deriving it from the secret would make rotation change every URL. |
 | Hostname | One hostname, a path token | A subdomain per instance needs wildcard DNS and a paid certificate. |
 | [D1](glossary.md#d1) as a second copy | Hashes and [tombstones](glossary.md#tombstone) mirrored, authority fixed per field | Either store can be lost without a takeover window. |
 | Worker before object | The Worker reads D1 first | Waking an object for every well-formed token would let a scanner use up the account-wide 100,000 daily Durable Object requests. |
-| Caching | The origin's `Cache-Control` passes through, and the relay never calls the Cache API | Forcing `no-store` would stop conditional requests, so every poll would pull the whole feed. A zone Cache Rule bypasses cache for the hostname. |
+| Caching | The origin's `Cache-Control` passes through, and the relay never calls the Cache API | Keeping the origin's cache policy lets podcast apps retain feeds and use conditional requests. A zone Cache Rule bypasses cache for the hostname. |
 | Flow control | The protocol carries its own window and acks | Workers WebSockets give no backpressure signal. |
-| Python rules | Audio bytes never become Python objects, and the [listener](glossary.md#listener) path and object import only the standard library | Every wake from [hibernation](glossary.md#hibernation) pays for top-level imports, and CPU is the free plan's tight budget. |
+| Python rules | Audio bytes never become Python objects, and the [listener](glossary.md#listener) and object logic use only the standard library | Keep relay processing lightweight. The entry module also loads the runtime and admin app into the deployment snapshot. |
 | Admin routes | FastAPI, imported at the top of the entry module so the deploy-time snapshot holds it | Validation and a generated OpenAPI document as in AdSieve. A lazy import was charged to the first admin request's CPU and failed on the free plan. |
 | Limits | Per instance from the first release, best effort | A free-plan cap fails for the whole account at once. |
 | Notifications | Counts and percentages only, hourly, signed like MinusPod's webhooks | The operator is told before a cap stops the relay for everyone, and a payload that names no instance is enough to act on. |
@@ -49,11 +49,11 @@ Before the load test, the plan is to measure CPU per frame and wake latency. It 
 
 ## MinusPod changes
 
-The app side lives in the MinusPod repository on a feature branch that merges at the end ([build-plan.md](build-plan.md)), and its own docs describe it. The decisions that shape the relay:
+The app side is included in MinusPod `main`, marked Beta ([build-plan.md](build-plan.md)). The decisions that shape the relay:
 
 - Settings `culvert_enabled` (default off) and `culvert_server_url` (default the official relay, HTTPS only except localhost). The three identity values sit in the encrypted secret path, so API tokens cannot read them, and secret encryption must be set up first. Every backup holds them.
 - The client runs only in the background leader, so there is one socket per install. One reader thread owns the socket and 8 worker threads (the stream cap) call the Flask app in process, flagged as feed-listener requests so the feed-only port's allowlist applies. The listener's IP is set directly on the in-process request, so no forwarded-header trust is involved, and no extra port is needed.
-- A request that arrives through Culvert gets feed documents whose links use the remote address. A direct request gets local links, as before. So enabling or disabling Culvert changes no subscription or slug. Moving a show between local and remote means re-adding it (OPML is the bulk path). gPodder and Audiobookshelf sync each choose which address to push, default local, and turning Culvert off leaves a remote target's addresses and warns, because falling back would swap subscriptions on other devices twice.
+- A request that arrives through Culvert gets feed documents whose links use the remote address. A direct request gets local links, as before. Existing subscriptions keep their address unless enabling Culvert also turns on Authenticated feeds. Moving a show between local and remote means re-adding it (OPML is the bulk path). gPodder and Audiobookshelf sync each choose which address to push, default local, and turning Culvert off leaves a remote target's addresses and warns, because falling back would swap subscriptions on other devices twice.
 - The cached feed keeps the local address and is never rewritten. A request through Culvert has its links rewritten in the copy sent (address and slug hash), extending `_on_served_address`, because a second address in the cache would make local and remote requests invalidate each other. The rewrite is deterministic, so conditional requests still get a 304. The fallback is a second cached copy ([measurements](status.md#measurements)).
 - Enabling shows one prompt, then generates the values and connects. Disable keeps the values. Reset, and changing the relay server, create new values and URLs behind a warning, so nothing registered with one relay is presented to another. MinusPod never regenerates values silently: it shows address lost, secret rejected, address in use by another instance or relay version not supported, and waits.
 - Authenticated feeds are required while Culvert is on: default for new installs, turned on at enable (local URLs change once, and the prompt says so), not switchable off. A request without a valid key is refused before any processing.
@@ -66,7 +66,7 @@ The app side lives in the MinusPod repository on a feature branch that merges at
 - The relay is a conduit: relayed traffic passes through the operator's Cloudflare account.
 - Cloudflare enforces its terms per account, so a complaint against a relay can affect everything else on the account. Its terms exempt its Developer Platform from the large-file restriction on its CDN, but that exemption is written around content hosted on Cloudflare, and passing audio through a Worker from an outside origin is not clearly covered. Anyone running a relay should weigh both.
 - The relay is built on the current Cloudflare account. The whole `minuspod.app` zone moves to another account later, so the hostname and every feed URL stay the same. Culvert still shares a zone with the docs, demo and AdSieve.
-- Complaints follow AdSieve's takedown flow ([acceptable-use.md](acceptable-use.md)). The relay stores no content and sees only hashed slugs, so banning the instance is its only action.
+- Complaints follow AdSieve's takedown flow ([acceptable-use.md](acceptable-use.md)). The relay stores no content, so it can stop relaying an instance but cannot delete its content.
 
 ## Alternatives considered
 

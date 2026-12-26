@@ -6,11 +6,11 @@ The order of work for both repositories: Culvert (the relay) and MinusPod (the a
 
 Task IDs: `C-` is work in the Culvert repo, `M-` is work in the MinusPod repo.
 
-Culvert work merges in stages, one pull request per phase (0, 1, 2, 4, 6, 8), so the deployed Worker always equals main. A `deploy` job on main (C-1.9) does every deploy, and nothing is deployed from a branch. The contract from phase 0 lives in Culvert, and MinusPod vendors `contract/fixtures` pinned to a Culvert commit on main. The MinusPod side is one draft pull request on a feature branch, and it merges at phase 9.
+This plan records the original phases. The `deploy` job runs only on `main` when enabled; a failed or disabled deploy can leave production behind. MinusPod includes Culvert in Beta on local `main` (2.105.1). This integration review uses the 2.105.2 checkout.
 
 ## Task status
 
-The official relay is deployed (Worker 0.0.5 in production as of 2026-12-21) and two real MinusPod instances have served feeds and audio through it. `C-` rows are checked against this repository. `M-` rows live in the MinusPod repository and are not verified here, except where noted.
+The official relay is deployed (Worker 0.0.5 in production as of 2026-12-21) and two real MinusPod instances have served feeds and audio through it. `C-` rows are checked against this repository. `M-` rows describe the MinusPod integration. Source verification does not establish deployed or device test results.
 
 | Tasks | State |
 |---|---|
@@ -19,15 +19,16 @@ The official relay is deployed (Worker 0.0.5 in production as of 2026-12-21) and
 | C-1.4 | Done locally: a 100 MiB file arrived byte for byte in 6.04 s. On the deployed relay a 100 MiB body was relayed with status 200 ([status.md](status.md)); its bytes were not compared. |
 | C-1.6 | Done: the zone script ran against the relay's zone, and the deploy created the custom domain. A production smoke test is open. |
 | C-2.1 | Done: `scripts/load_instance.py` ([status.md](status.md#load-test)) |
-| C-2.2 | Done on 2026-12-21 against the deployed relay. Not measured: CPU per frame, D1 lookup latency and a slow listener. |
+| C-2.2 | Partly measured on 2026-12-21 against the deployed relay. Not measured: CPU per frame, D1 lookup latency and a slow listener. |
 | C-2.3 | Partly done: the results are written in [status.md](status.md#load-test). The one-day figure against the free caps is open. |
 | C-4.1 to C-4.6 | Done |
 | C-6.1 to C-6.12 | Done |
 | C-8.1 to C-8.4 | Written. The privacy claims are re-checked against the code before beta. |
-| M-0.1, M-0.2 | The MinusPod fixtures are pinned to Culvert commit `0dfef0b` and are byte-identical to `main`. |
-| M-7.8 to M-7.12 | Compile in MinusPod's macOS CI workflow and have been run by the maintainer. The MinusPod feature branch is still unmerged (B-9.4). |
+| M-0.1, M-0.2 | MinusPod vendors contract 0.1.0 fixtures from Culvert commit `764863d243b843c3331026626284f4c55fbb29ae`. They differ from the current 0.3.0 fixtures. The client intentionally accepts newer minor versions; optional heartbeat behavior has separate tests. |
+| M-7.8 to M-7.12 | Compile in MinusPod's macOS CI workflow and have been run by the maintainer. The integration is on MinusPod `main`; these checks were not rerun for this review. |
 | M-5.7, M-7.13, M-7.14 | Shipped in MinusPod 2.104.31 |
-| B-9.1 to B-9.5 | Open. Apple Podcasts followed a feed, refreshed it and downloaded a full episode through the deployed relay, and a Pocket Casts feed server fetched a feed. Overcast, Castro and AntennaPod have not been tried (B-9.2), the default thresholds are not set (B-9.3), the MinusPod merge is open (B-9.4) and no audit of the Culvert repository has run (B-9.5). |
+| B-9.4 | Done: Culvert is included in MinusPod `main`, marked Beta. |
+| B-9.1 to B-9.3, B-9.5 | Open or partial. Recorded app checks and remaining runtime checks are in [status.md](status.md#open-items). Default thresholds need a maintainer decision. The [source audit](audit-2026-12-21.md) is complete; runtime verification remains open. |
 
 ## Order and dependencies
 
@@ -53,7 +54,7 @@ Both sides build against the same fixtures.
 | C-0.3 | Fixtures: exchanges written by hand from the frame specification for connect, one GET, HEAD, range, 304, origin 503, cancel, rotate, each failure | `contract/fixtures/` | Each fixture is a JSON transcript plus any binary frames |
 | C-0.4 | Contract version `0.1.0` and its rule | `contract/README.md` | Version is stated once and tested |
 | M-0.1 | Vendor `contract/fixtures` into `tests/fixtures/culvert` with the Culvert commit SHA (on main) recorded beside it, as AdSieve's are; fake relay that replays them | `tests/fixtures/culvert`, `tests/helper_fake_culvert.py` | A test connects to the fake and completes the connect fixture; a contract change is re-vendored in step |
-| M-0.2 | Pinned contract version and strict check | `src/culvert_contract.py` | Same major and equal-or-newer minor passes; anything else pauses with a reason |
+| M-0.2 | Pinned contract version and strict check | `src/culvert_client.py`, `src/utils/contract_version.py` | Same major and equal-or-newer minor passes; anything else pauses with a reason |
 
 ## Phase 1: relay skeleton
 
@@ -71,7 +72,7 @@ One episode from a test instance to a podcast app.
 | C-1.8 | D1 `instances` table: migration, the write at registration, and the Worker lookup of the token hash on each listener request | `migrations/`, `backend/entry.py`, `backend/app/core/relay_object.py` | An unknown token answers 404 and a tombstoned one 410, without waking a Durable Object |
 | C-1.9 | `deploy` job on a push to main or a manual run on main, after the checks and the Worker smoke test: deploy, check the deployed version, roll back on failure, as in AdSieve. Cloudflare token and account ID are repository secrets. | `.github/workflows/main.yml` | A merge to main deploys; a failed version check rolls back; nothing deploys from a branch |
 
-Rules that apply from this phase on: audio bytes are never turned into Python objects, and the listener path imports only the standard library.
+Audio bytes stay outside Python. The listener logic uses only the standard library; the entry module also imports the Workers runtime and admin app.
 
 ## Phase 2: load test
 
@@ -85,7 +86,7 @@ If a criterion is not met, stop and choose a fallback before phase 4.
 
 ## Phase 3: app client
 
-This phase is on the MinusPod feature branch.
+This phase is implemented in MinusPod.
 
 | ID | Task | Where | Done when |
 |---|---|---|---|
@@ -93,10 +94,10 @@ This phase is on the MinusPod feature branch.
 | M-3.2 | Add `websockets` | `requirements.in`, `requirements.txt` | Lockfile regenerated with hashes |
 | M-3.3 | Client: connect, authenticate, contract check, reconnect with backoff and jitter, keepalive | `src/culvert_client.py` | Passes the connect and reconnect fixtures |
 | M-3.4 | Slug hash: HMAC with the slug key, 16 hex, and the lookup from hash back to slug | `src/culvert_slug.py` | Round trip is stable across restarts |
-| M-3.5 | In-process dispatch: translate the remote path to the local one, call the Flask app flagged as a feed-listener request, set the listener IP and user agent. Fixed paths such as the Recents feed pass through unhashed. | `src/culvert_client.py` | A non-allowlisted path gets the same empty 404 as the feed-only port; the Recents feed and its episodes load |
+| M-3.5 | In-process dispatch: translate the remote path to the local one, call the Flask app flagged as a feed-listener request, set the listener IP and user agent. Fixed paths such as the Recents feed pass through unhashed. | `src/culvert_dispatch.py` | A non-allowlisted path gets the same empty 404 as the feed-only port; the Recents feed and its episodes load |
 | M-3.6 | Stream the response back as frames | same | GET fixture passes, identical byte for byte |
 | M-3.7 | Run only in the background leader; start and stop on a settings change | `src/main_app/__init__.py` | Two Gunicorn workers produce one socket |
-| M-3.8 | Access log line through `redact_feed_credentials` | `src/culvert_client.py` | Keys never appear in the line |
+| M-3.8 | Access log line through `redact_feed_credentials` | `src/culvert_dispatch.py` | Keys never appear in the line |
 | M-3.9 | TLS context built from `certifi` | `src/culvert_client.py` | Connects from the bundled macOS Python and from the Docker image |
 | M-3.10 | Close the socket as soon as shutdown starts | `src/culvert_client.py` | The relay reports the instance offline well inside the Mac launcher's 15 second quit watchdog |
 | M-3.11 | A request through Culvert without a valid feed key is refused before processing, whatever the public processing setting | `src/main_app/feed_auth.py` | Tested with public processing on and off |
@@ -121,7 +122,7 @@ This phase is on the MinusPod feature branch.
 | ID | Task | Where | Done when |
 |---|---|---|---|
 | M-5.1 | Serve-time rewrite of feed links for requests that arrive through Culvert | `src/main_app/routes.py`, extending `_on_served_address` and next to `_personalize_rss_for_subscriber` | Local responses match today's byte for byte; the cache is never rewritten |
-| M-5.2 | Same rewrite for any other served document that carries absolute links | chapters, OPML | Verified per route |
+| M-5.2 | Remote links in other documents; downloaded OPML can contain remote feed URLs but is not served through Culvert | chapters, OPML export | Verified per route |
 | M-5.3 | Authenticated feeds: turned on at enable, cannot be turned off while Culvert is on, default on for new installs, unchanged on upgrade | `src/api/settings/core.py`, `src/database/settings.py` | Each of the four rules has a test |
 | M-5.4 | API: both addresses on feed objects; Culvert settings, status, reset | `src/api/`, `openapi.yaml` | OpenAPI check passes |
 | M-5.5 | OPML export: an option to write Culvert addresses or local ones | the OPML export behind the UI | The option exists only when Culvert is on |
@@ -185,7 +186,7 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 |---|---|---|
 | B-9.1 | End to end on a real instance through the deployed relay | Feed, audio, artwork, transcript, chapters all work remotely |
 | B-9.2 | App matrix, Pocket Casts first, then Overcast, Castro, Apple Podcasts, AntennaPod | Each subscribes, refreshes and plays |
-| B-9.3 | Set default thresholds from the load test | Design item 5b is closed |
+| B-9.3 | Set default thresholds from the load test | The provisional thresholds in design.md are settled |
 | B-9.4 | Merge the MinusPod feature branch | Released, marked Beta |
 | B-9.5 | Full security audit of both repositories, Culvert and MinusPod, with Cloudflare's `security-audit` skill | Every finding is fixed, or accepted with a reason |
 
@@ -202,4 +203,4 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 - A typed code for "Add to My Phone" (not built). The window would show a short address, `http://<ip>:<port>/pair`, and a 6-digit code under the QR code, for a phone that cannot scan. The page asks for the code and then opens the same feed list. A code lasts 10 minutes and works once, and five wrong attempts cancel it. The phone still has to type the Mac's address, because nothing discovers it.
 - Default values for the daily thresholds and the registration rate limit (B-9.3). The load runs show headroom but do not set them, and a decision by the maintainer is needed.
 - The deploy rollback, CPU per frame, D1 lookup latency, a slow listener and a full day against the caps ([status.md](status.md#open-items)).
-- The remaining podcast apps (B-9.2), the MinusPod merge (B-9.4) and the security audit of this repository (B-9.5).
+- The remaining podcast apps (B-9.2), the security audit of both repositories (B-9.5).

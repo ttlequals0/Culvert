@@ -33,11 +33,11 @@ Podcast app --HTTPS--> Worker (router) --> Durable Object (one per instance)
                                            MinusPod feed routes
 ```
 
-- The Worker checks the URL shape, hashes the [route token](glossary.md#route-token) and reads that hash's row in [D1](glossary.md#d1). No row answers 404, a [tombstone](glossary.md#tombstone) answers 410, a ban answers 429. Otherwise it hands off to the [Durable Object](glossary.md#durable-object) named by the hash. A 404, 410 or 429 wakes no Durable Object.
+- The Worker checks the URL shape, hashes the [route token](glossary.md#route-token) and reads that hash's row in [D1](glossary.md#d1). No row answers 404, a [tombstone](glossary.md#tombstone) answers 410, a ban answers 429. Otherwise it hands off to the [Durable Object](glossary.md#durable-object) named by the hash. These lookup refusals wake no Durable Object; stream and daily limits are checked inside the object.
 - The Durable Object holds the instance's socket, multiplexes [listener](glossary.md#listener) requests over it and enforces that instance's limits. It uses SQLite storage and the Hibernation WebSocket API.
 - The [app](glossary.md#app) is MinusPod's relay client. It keeps the socket up, turns each relayed request into a call to MinusPod's own feed routes and streams the answer back.
 - D1 is the registry for the admin API and the Worker's lookup for listener requests. It holds a second copy of each secret hash and tombstone.
-- The Worker rejects a path that is not a shape MinusPod's feed routes serve, and any method but GET and HEAD, before any lookup. `/v1/connect` skips the D1 lookup: an unseen token still reaches its Durable Object to register, guarded by the registration limit.
+- The Worker checks the `/r/<token>/<path>` shape and rejects methods other than GET and HEAD before any lookup. MinusPod checks the remaining path against its feed-listener allowlist. `/v1/connect` skips the D1 lookup: an unseen token still reaches its Durable Object to register, guarded by the registration limit.
 - With Always Use HTTPS on, the zone answers a plain `http` request 301 before it reaches the Worker. In production the Worker is the backstop and answers 308 to the `https` address before anything else. `ALLOW_HTTP` lets a local run of the production settings skip this.
 - The relay forwards a fixed set of request headers and the listener's IP to the app, and returns only allowlisted origin headers ([protocol.md](../contract/protocol.md#req)). It never parses RSS and never interprets ranges. [Security](security.md#hardening) lists the headers it adds.
 - Every answer the relay builds carries `Cache-Control: no-store`. A relayed response keeps the origin's value, and the relay never calls the Workers Cache API. The zone needs a Cache Rule that bypasses cache for the hostname ([installation](installation.md#3-set-up-the-zone)).
@@ -59,7 +59,7 @@ MinusPod generates three values, each 64 lowercase hex characters:
 | Value | Visibility | Use |
 |---|---|---|
 | [Route token](glossary.md#route-token) | Public. In every remote feed URL, and sent to the relay. | Routes a request to the instance |
-| [Instance secret](glossary.md#instance-secret) | Private. Sent to the relay on socket connect only. | Proves ownership of the route token |
+| [Instance secret](glossary.md#instance-secret) | Private. Sent on socket connect and secret rotation. | Proves ownership of the route token |
 | [Show-name key](glossary.md#show-name-key) | Private. Never leaves MinusPod. | Keys the [slug hash](glossary.md#slug-hash) |
 
 The relay stores `sha256(route_token)` and `sha256(instance_secret)`, never the raw values. It never stores the show-name key.
@@ -73,7 +73,7 @@ https://relay.example.com/r/<route_token>/episodes/<slug_hash>/<episode_id>.mp3?
 
 - `slug_hash` is `HMAC-SHA256(show-name key, slug)` truncated to 16 hex characters. The key is the 64-character hex string as ASCII bytes, and the slug is UTF-8. The hash is computed on request and never stored.
 - The relay treats everything after the route token as opaque.
-- Lengths with a 64-character token, a 16-character slug hash and a 12-character episode ID:
+- Lengths in characters using `https://culvert.minuspod.app`, a 64-character token, a 16-character slug hash and a 12-character episode ID:
 
   | URL | Global key (64) | Scoped key (81) |
   |---|---|---|
@@ -96,9 +96,9 @@ At registration, rotation and tombstoning the object also writes the hash or tom
 
 - An object that wakes with empty storage checks D1 before accepting a first registration. If D1 has a record, the presented secret must match it.
 - The object checks its D1 row on every connect and on the daily alarm and writes it back if missing, so a D1 restore heals itself. A missing row means 404 for that instance's listeners until it is back.
-- Either store can be lost without a takeover window, because only hashes are in both. Which one wins per field is in [security.md](security.md#stores-and-which-one-wins). The object adopts bans and overrides from D1 at each connect and daily check.
+- Either store can restore the registration from the other while that copy remains. Which one wins per field is in [security.md](security.md#stores-and-which-one-wins). The object adopts bans and overrides from D1 at each connect and daily check.
 - A D1 failure during the connect-time check does not refuse an instance whose object has its storage, and the check retries after `ALARM_RETRY_S`. A first registration, with empty storage, needs D1 and fails without it.
-- An object whose storage and D1 row are both gone registers the next connect as new. Only a tombstone survives such a loss.
+- An object whose storage and D1 row are both gone registers the next connect as new. A tombstone protects the address only while at least one copy remains.
 
 ## Wake and sleep
 
@@ -112,6 +112,7 @@ A connected, idle instance costs nothing while its Durable Object [hibernates](g
 
 A [stream](glossary.md#stream) is one listener request. The Durable Object reads the 4-byte stream id of each binary frame and hands the payload to the response stream. Audio bytes are never turned into Python objects.
 
+- After `end`, buffered bytes retain the stream slot and stall watcher until they drain or the stream is cancelled. HEAD and status 204, 205 or 304 responses reject binary data.
 - The app may have at most `WINDOW_BYTES` unacknowledged per stream. The relay enforces it: a frame past the [window](glossary.md#window) is dropped, the app gets `err` `window_exceeded` and the response is aborted.
 - The relay sends [`ack`](glossary.md#ack) as bytes drain to the listener: every `ACK_EVERY_BYTES`, and also whenever fewer than one [chunk](glossary.md#chunk) of window is left by its count. The object holds at most one window of undrained payload per stream.
 - A listener that disconnects gets a `cancel` to the app. It stops that one stream and never touches MinusPod's processing queue.
@@ -138,7 +139,7 @@ Defaults are in [environment-variables.md](environment-variables.md).
 
 ## Bans
 
-A ban stops one instance (by token hash) or one network (by IP hash). It is written to D1 and then pushed to the instance's object by name. The object re-reads D1, closes its socket with 4002 if the instance is now limited, and keeps a ban flag of its own. If the push fails, the D1 change holds: the Worker answers a banned token 429 from its row, and the object adopts the change at its next connect or daily check. A [network ban](glossary.md#network-ban) reaches the instances whose last connect came from that network.
+A ban stops one instance (by token hash) or one network (by IP hash). It is written to D1 and mirrored into matching nonexpired instance rows before object notification. Network changes mirror every matching row; immediate notifications reach at most 500 objects. The object re-reads D1, closes its socket with 4002 if the instance is now limited, and keeps a ban flag of its own. If the push fails, the D1 change holds: the Worker answers a banned token 429 from its row, and the object adopts the change at its next connect or daily check. A [network ban](glossary.md#network-ban) reaches the instances whose last connect came from that network.
 
 ## Expiry
 
@@ -167,7 +168,7 @@ Estimated cost, not measured on a deployed relay: every alarm counts as a Durabl
 
 ## Add page
 
-`GET /add` serves one static HTML page that MinusPod's QR code opens on a phone. The QR code holds `https://relay.example.com/add#<feed address>`, and the part after `#` never leaves the phone. The page's script reads the address in the browser, checks that it is a feed on this same relay, and offers a Copy link button and a list of podcast apps. The relay reads nothing from an instance for this page, and it calls no D1 or Durable Object, so it works when D1 is down.
+`GET /add` serves one static HTML page that MinusPod's QR code opens on a phone. The QR code holds `https://relay.example.com/add#<feed address>`, and the browser does not send the fragment to the relay. Selecting a subscription button can send the feed address to the selected app or service. The page's script reads the address in the browser, checks that it is a feed on this same relay, and offers a Copy link button and a list of podcast apps. The relay reads nothing from an instance for this page, and it calls no D1 or Durable Object, so it works when D1 is down.
 
 ## Stored data
 

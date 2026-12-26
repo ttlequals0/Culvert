@@ -267,6 +267,29 @@ def test_a_network_ban_signals_the_instances_last_seen_there() -> None:
     run(ops, work)
 
 
+@pytest.mark.parametrize("token_banned", [False, True])
+def test_network_bans_reach_listeners_even_when_signalling_fails(token_banned: bool) -> None:
+    ops = Ops(Settings(), Secrets(ip_hash_secret=IP_SECRET))
+
+    async def work() -> None:
+        await ops.connect(ops.core(), ip="203.0.113.7")
+        network = ip_hash("203.0.113.7", IP_SECRET)
+        path = f"/admin/v1/bans/networks/{network}"
+        status, body = await call(ops, "POST", path, {}, signal=Signals(fail=True))
+        assert (status, body["notified"]) == (200, 0)
+        assert (await ops.listener()).status == 429
+        if token_banned:
+            await bans.add(ops.db, BanKind.TOKEN, TOKEN_HASH, "abuse", ops.today)
+        status, body = await call(ops, "DELETE", path, signal=Signals(fail=True))
+        assert (status, body["notified"]) == (200, 0)
+        if token_banned:
+            assert (await ops.listener()).status == 429
+        else:
+            assert await ops.listener() == TOKEN_HASH
+
+    run(ops, work)
+
+
 def test_ban_the_network_an_instance_last_connected_from() -> None:
     ops = Ops(Settings(), Secrets(ip_hash_secret=IP_SECRET))
     path = f"/admin/v1/bans/networks/from-instance/{TOKEN_HASH}"

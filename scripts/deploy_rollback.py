@@ -73,7 +73,7 @@ def read_failure(reason: str, text: str) -> RuntimeError:
     return RuntimeError(
         f"Could not read the live Worker deployment ({reason}). Nothing in production was "
         f"changed: no migration or deploy ran. {DOCS_POINTER}\n"
-        f"Output of `pywrangler deployments status` (redacted):\n{scrub(text[-1500:])}"
+        f"Output of `pywrangler deployments status` (redacted):\n{scrub(text)[-1500:]}"
     )
 
 
