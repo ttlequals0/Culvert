@@ -26,6 +26,7 @@ has its own version, in `contract/README.md`.
 
 ### Changed
 
+- The privacy and security docs now say that both MinusPod and Audicle store the address values encrypted, and describe Audicle's key source. Audicle's support is in its next release.
 - The README, how-it-works, API, glossary, privacy, security, acceptable-use, installation and contract docs now name Audicle as a second client beside MinusPod. Its client follows the same contract, pins 0.1.0, and is in Audicle's next release. The contract version does not change.
 - The `/add` page no longer names MinusPod, because Audicle sends phones to it too. The brand line is gone, and a link that is missing or not a feed on this relay now reads "Open this page from the QR code in your podcast server." Routes, headers, link checks and both version numbers are unchanged.
 - The default daily limits per instance are now 10,000 requests (`DAILY_REQUESTS`, was 2,000) and 5 GiB (`DAILY_BYTES`, was 2 GiB). An instance reached the request limit with about half of its byte limit unused. Both values are still provisional.
