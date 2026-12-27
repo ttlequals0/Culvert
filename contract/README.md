@@ -13,7 +13,7 @@ Current contract version: 0.3.0
 
 How the relay behaves is in [docs/how-it-works.md](../docs/how-it-works.md). The HTTP surfaces are summarized in [docs/api.md](../docs/api.md).
 
-MinusPod vendors fixtures into `tests/fixtures/culvert`, with their Culvert commit SHA recorded beside them. Its 2.105.2 checkout keeps the 0.1.0 baseline and tests newer optional capabilities separately. Re-vendor when changing the minimum supported contract. Audicle does the same.
+MinusPod vendors fixtures into `tests/fixtures/culvert`, with their Culvert commit SHA recorded beside them. Its 2.105.2 checkout keeps the 0.1.0 baseline and tests newer optional capabilities separately. Re-vendor when changing the minimum supported contract. Audicle vendors them into `backend/tests/fixtures/culvert` the same way.
 
 ## Versioning
 
