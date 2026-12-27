@@ -15,7 +15,7 @@ This page says what the relay can see, what it keeps and for how long. The techn
 
 TLS ends at Cloudflare, so the Worker handles each request and response in the clear as it passes through. That includes the feed, the audio, the [feed key](glossary.md#feed-key) in the address, and the listener's IP address and user agent.
 
-The relay passes the listener's IP address and user agent on to your MinusPod server, which uses them for rate limits, Download History and its user agent blocklist. The relay itself stores and logs neither.
+The relay passes the listener's IP address and user agent on to your server (MinusPod or Audicle). MinusPod uses them for rate limits, Download History and its user agent blocklist. The relay itself stores and logs neither.
 
 Show names are not in remote addresses: each slug is replaced by a hash made with a [show-name key](glossary.md#show-name-key) that never leaves your server. The relay still passes the feed itself, so it can see show names in the traffic.
 

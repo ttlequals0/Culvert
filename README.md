@@ -7,22 +7,22 @@
 
 # Culvert
 
-Culvert is a pass-through feed relay for [MinusPod](https://github.com/ttlequals0/MinusPod), a self-hosted tool that removes ads from podcasts. It runs as a Cloudflare Python Worker with one Durable Object per instance.
+Culvert is a pass-through feed relay for [MinusPod](https://github.com/ttlequals0/MinusPod), a self-hosted tool that removes ads from podcasts, and [Audicle](https://github.com/ttlequals0/Audicle), a self-hosted service that turns articles into podcast episodes. It runs as a Cloudflare Python Worker with one Durable Object per instance.
 
-Some podcast apps fetch feeds from their own servers, so they cannot reach a MinusPod instance on a home network. Culvert gives that instance a public feed address with no open ports and no tunnel. The instance dials out to the relay, and the relay passes podcast app requests down that connection.
+Some podcast apps fetch feeds from their own servers, so they cannot reach a MinusPod or Audicle instance on a home network. Culvert gives that instance a public feed address with no open ports and no tunnel. The instance dials out to the relay, and the relay passes podcast app requests down that connection.
 
 **Status: deployed and load-tested once; security audit remains open.** The official relay runs on Cloudflare and has served feeds and audio from two MinusPod instances, including a full episode to Apple Podcasts. See [docs/status.md](docs/status.md) for what is checked and what is open.
 
 ## What it does and does not do
 
 - Serves only what a podcast app fetches: feeds, audio, artwork, transcripts and chapters. GET and HEAD only.
-- Gives no access to the MinusPod web UI or API.
+- Gives no access to the MinusPod or Audicle web UI or API.
 - Caches nothing and keeps no feed copy. An offline instance answers 503.
 - Does not hide traffic from the relay operator. TLS terminates at Cloudflare, so the operator and Cloudflare can see relayed traffic in transit.
 
 ## Quick start
 
-- To use a relay, turn on Culvert in MinusPod.
+- To use a relay, turn on Culvert in MinusPod, or in Audicle under Settings > Services > Culvert (in Audicle's next release).
 - To run your own, follow [docs/installation.md](docs/installation.md).
 - To develop, install [uv](https://docs.astral.sh/uv/) and Python 3.14, then run `scripts/run_ci_checks.sh`. See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 

@@ -1,6 +1,6 @@
 # Contract
 
-The wire protocol between MinusPod and Culvert, and the HTTP routes Culvert serves.
+The wire protocol between MinusPod or Audicle and Culvert, and the HTTP routes Culvert serves.
 
 Current contract version: 0.3.0
 
@@ -13,7 +13,7 @@ Current contract version: 0.3.0
 
 How the relay behaves is in [docs/how-it-works.md](../docs/how-it-works.md). The HTTP surfaces are summarized in [docs/api.md](../docs/api.md).
 
-MinusPod vendors fixtures into `tests/fixtures/culvert`, with their Culvert commit SHA recorded beside them. Its 2.105.2 checkout keeps the 0.1.0 baseline and tests newer optional capabilities separately. Re-vendor when changing the minimum supported contract.
+MinusPod vendors fixtures into `tests/fixtures/culvert`, with their Culvert commit SHA recorded beside them. Its 2.105.2 checkout keeps the 0.1.0 baseline and tests newer optional capabilities separately. Re-vendor when changing the minimum supported contract. Audicle does the same.
 
 ## Versioning
 
@@ -25,6 +25,8 @@ MinusPod pins a version and checks it strictly, by the same rule it uses for
 AdSieve: the major must match and the relay's minor must be equal or newer.
 On a mismatch MinusPod pauses Culvert and reports that the relay version is
 not supported.
+
+Audicle follows the same contract and pins version 0.3.0.
 
 A new optional field, or a frame the app sends only after the relay advertises it, is a minor change. The `ready` heartbeat of 0.3.0 is one.
 

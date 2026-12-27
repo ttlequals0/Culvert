@@ -28,7 +28,7 @@ Terms the relay docs use, each linked to the docs that cover it.
 
 **<a id="alarm"></a>Alarm** - The one timer a Durable Object has. It runs four jobs: usage flush, daily check, idle expiry and tombstone purge. [The alarm](how-it-works.md#the-alarm)
 
-**<a id="app"></a>App** - The MinusPod instance's relay client, the other end of the socket. The protocol calls the instance side the app and the Culvert side the relay. [Protocol](../contract/protocol.md)
+**<a id="app"></a>App** - The relay client of a MinusPod or Audicle instance, the other end of the socket. The protocol calls the instance side the app and the Culvert side the relay. [Protocol](../contract/protocol.md)
 
 ## C
 
@@ -36,7 +36,7 @@ Terms the relay docs use, each linked to the docs that cover it.
 
 **<a id="close-codes"></a>Close codes** - WebSocket close codes the relay sends: 1011 (failed while accepting), 4001 (replaced), 4002 (banned or over a limit), 4003 (protocol error), 4004 (address expired), 4005 (unresponsive). It never sends 1001. [Protocol](../contract/protocol.md#close-codes)
 
-**<a id="contract-version"></a>Contract version** - The semantic version of the wire protocol and HTTP routes MinusPod calls, reported at `/v1/contract` and in `ready`. It is separate from the server version. [Releasing](releasing.md#versions)
+**<a id="contract-version"></a>Contract version** - The semantic version of the wire protocol and HTTP routes MinusPod and Audicle call, reported at `/v1/contract` and in `ready`. It is separate from the server version. [Releasing](releasing.md#versions)
 
 ## D
 
@@ -52,7 +52,7 @@ Terms the relay docs use, each linked to the docs that cover it.
 
 ## F
 
-**<a id="feed-key"></a>Feed key** - The `?key=` value in a feed URL that MinusPod checks. The relay passes it on and never stores or logs it. [Security](security.md#trust-model)
+**<a id="feed-key"></a>Feed key** - The `?key=` value in a feed URL that the app checks. The relay passes it on and never stores or logs it. [Security](security.md#trust-model)
 
 ## H
 
@@ -62,7 +62,7 @@ Terms the relay docs use, each linked to the docs that cover it.
 
 **<a id="idle"></a>Idle** - Two meanings. An instance is idle when it has not connected for `IDLE_EXPIRY_DAYS`, and a stream is idle when the app sends nothing for `STALL_TIMEOUT_S` with nothing waiting for the listener. [Expiry](how-it-works.md#expiry)
 
-**<a id="instance"></a>Instance** - One MinusPod installation, identified to the relay by its route token and served by one Durable Object. [Identity](how-it-works.md#identity)
+**<a id="instance"></a>Instance** - One MinusPod or Audicle installation, identified to the relay by its route token and served by one Durable Object. [Identity](how-it-works.md#identity)
 
 **<a id="instance-secret"></a>Instance secret** - A private 64-character hex value an instance sends on connect to prove it owns its route token. The relay stores only its hash. [Identity](how-it-works.md#identity)
 

@@ -8,7 +8,7 @@ These rules apply to every server that uses it.
 
 ## What the relay is for
 
-Culvert gives your own MinusPod server a public feed address, so podcast apps that fetch from their vendor's servers can reach it. It is for your own listening.
+Culvert gives your own MinusPod or Audicle server a public feed address, so podcast apps that fetch from their vendor's servers can reach it. It is for your own listening.
 
 - Anyone may use it. There is no sign-up.
 - It is offered as is, with no promise of uptime. It runs on a free plan with daily limits that all users share.

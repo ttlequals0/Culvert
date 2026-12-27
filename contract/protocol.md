@@ -1,6 +1,6 @@
 # Wire protocol, version 1
 
-Contract version: see [README.md](README.md). This file specifies what crosses the WebSocket between a MinusPod instance (the app) and the relay. [openapi.json](openapi.json) covers the HTTP routes and [fixtures/](fixtures/) holds one transcript per scenario. How the relay behaves is in [docs/how-it-works.md](../docs/how-it-works.md).
+Contract version: see [README.md](README.md). This file specifies what crosses the WebSocket between a MinusPod or Audicle instance (the app) and the relay. [openapi.json](openapi.json) covers the HTTP routes and [fixtures/](fixtures/) holds one transcript per scenario. How the relay behaves is in [docs/how-it-works.md](../docs/how-it-works.md).
 
 Terms are defined in the [glossary](../docs/glossary.md). In every example the identity values are generated placeholders.
 
@@ -13,7 +13,7 @@ Terms are defined in the [glossary](../docs/glossary.md). In every example the i
 | `X-Culvert-Protocol` | `1` |
 | `X-Culvert-Token` | The route token: 64 lowercase hex characters |
 | `X-Culvert-Secret` | The instance secret: 64 lowercase hex characters |
-| `User-Agent` | The app's user agent, for example `MinusPod/0.0.0` |
+| `User-Agent` | The app's user agent, for example `MinusPod/0.0.0` or `Audicle/<version>` |
 
 Outcomes of the upgrade:
 

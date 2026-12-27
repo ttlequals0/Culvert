@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-First deployment of a relay on Cloudflare, step by step. To use the official relay you need none of this: turn on Culvert in MinusPod. The official relay was deployed this way ([status.md](status.md)).
+First deployment of a relay on Cloudflare, step by step. To use the official relay you need none of this: turn on Culvert in MinusPod or Audicle. The official relay was deployed this way ([status.md](status.md)).
 
 ## Contents
 

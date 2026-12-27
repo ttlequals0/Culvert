@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-How a request reaches a MinusPod [instance](glossary.md#instance), and how the relay registers, limits, bans and expires instances. Reasons for the choices are in [design.md](design.md). Frame details are in [contract/protocol.md](../contract/protocol.md).
+How a request reaches a MinusPod or Audicle [instance](glossary.md#instance), and how the relay registers, limits, bans and expires instances. Reasons for the choices are in [design.md](design.md). Frame details are in [contract/protocol.md](../contract/protocol.md).
 
 ## Contents
 
@@ -35,7 +35,7 @@ Podcast app --HTTPS--> Worker (router) --> Durable Object (one per instance)
 
 - The Worker checks the URL shape, hashes the [route token](glossary.md#route-token) and reads that hash's row in [D1](glossary.md#d1). No row answers 404, a [tombstone](glossary.md#tombstone) answers 410, a ban answers 429. Otherwise it hands off to the [Durable Object](glossary.md#durable-object) named by the hash. These lookup refusals wake no Durable Object; stream and daily limits are checked inside the object.
 - The Durable Object holds the instance's socket, multiplexes [listener](glossary.md#listener) requests over it and enforces that instance's limits. It uses SQLite storage and the Hibernation WebSocket API.
-- The [app](glossary.md#app) is MinusPod's relay client. It keeps the socket up, turns each relayed request into a call to MinusPod's own feed routes and streams the answer back.
+- The [app](glossary.md#app) is the relay client of MinusPod or Audicle. It keeps the socket up, turns each relayed request into a call to the app's own feed routes and streams the answer back.
 - D1 is the registry for the admin API and the Worker's lookup for listener requests. It holds a second copy of each secret hash and tombstone.
 - The Worker checks the `/r/<token>/<path>` shape and rejects methods other than GET and HEAD before any lookup. MinusPod checks the remaining path against its feed-listener allowlist. `/v1/connect` skips the D1 lookup: an unseen token still reaches its Durable Object to register, guarded by the registration limit.
 - With Always Use HTTPS on, the zone answers a plain `http` request 301 before it reaches the Worker. In production the Worker is the backstop and answers 308 to the `https` address before anything else. `ALLOW_HTTP` lets a local run of the production settings skip this.
@@ -45,7 +45,7 @@ Podcast app --HTTPS--> Worker (router) --> Durable Object (one per instance)
 ## Relay location
 
 - A listener's request enters Cloudflare at the edge nearest the listener.
-- Each instance's Durable Object is created in a data center near the first connection from MinusPod, so it sits close to the user's server. Nothing in Culvert sets this. It is Cloudflare's default ([data location](https://developers.cloudflare.com/durable-objects/reference/data-location/)).
+- Each instance's Durable Object is created in a data center near the first connection from the app, so it sits close to the user's server. Nothing in Culvert sets this. It is Cloudflare's default ([data location](https://developers.cloudflare.com/durable-objects/reference/data-location/)).
 - The object does not move after it is created. Cloudflare has said relocation is planned.
 - A first connection made through a VPN places the object near the VPN's exit (inferred, not tested).
 - South America, Africa and the Middle East do not host objects. An instance there gets an object in the nearest region that does.
