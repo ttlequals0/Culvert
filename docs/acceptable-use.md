@@ -38,4 +38,4 @@ What the maintainer can and cannot do:
 
 ## Your own relay
 
-The relay is open source. If these rules do not fit, you can deploy your own and point MinusPod at it. See [installation](installation.md#run-your-own-relay-for-minuspod).
+The relay is open source. If these rules do not fit, you can deploy your own and point MinusPod or Audicle at it. See [installation](installation.md#run-your-own-relay-for-minuspod).

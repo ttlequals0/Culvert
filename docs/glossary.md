@@ -60,7 +60,7 @@ Terms the relay docs use, each linked to the docs that cover it.
 
 ## I
 
-**<a id="idle"></a>Idle** - Two meanings. An instance is idle when it has not connected for `IDLE_EXPIRY_DAYS`, and a stream is idle when the app sends nothing for `STALL_TIMEOUT_S` with nothing waiting for the listener. [Expiry](how-it-works.md#expiry)
+**<a id="idle"></a>Idle** - Two meanings. An instance is idle when it has not connected for `IDLE_EXPIRY_DAYS`. A stream is idle when the app sends nothing for `STALL_TIMEOUT_S` with nothing waiting for the listener. [Expiry](how-it-works.md#expiry)
 
 **<a id="instance"></a>Instance** - One MinusPod or Audicle installation, identified to the relay by its route token and served by one Durable Object. [Identity](how-it-works.md#identity)
 
@@ -90,7 +90,7 @@ Terms the relay docs use, each linked to the docs that cover it.
 
 ## S
 
-**<a id="show-name-key"></a>Show-name key** - A private 64-character hex value that never leaves MinusPod. It keys the HMAC that turns a show's slug into the 16-character slug hash in remote URLs. MinusPod calls it the slug key. [Remote URLs](how-it-works.md#remote-urls)
+**<a id="show-name-key"></a>Show-name key** - A private 64-character hex value that never leaves the app. It keys the HMAC that turns a show's slug into the 16-character slug hash in remote URLs. The apps call it the slug key. [Remote URLs](how-it-works.md#remote-urls)
 
 **<a id="slug-hash"></a>Slug hash** - The 16-character hex hash that replaces a show's slug in a remote URL. [Remote URLs](how-it-works.md#remote-urls)
 
@@ -110,7 +110,7 @@ Terms the relay docs use, each linked to the docs that cover it.
 
 **<a id="wake"></a>Wake** - A hibernated Durable Object running again. The Worker avoids waking one for a 404, 410 or ban. [Request path](how-it-works.md#request-path)
 
-**<a id="wasted-frame"></a>Wasted frame** - A frame from the app that does no work: an unknown type, an unknown or unopened stream id, an out-of-range `res` status, a rotation that fails or changes nothing, or a stream ended with `err`. More than `WASTED_FRAMES_PER_HOUR` closes the socket with 4003. [Streams](how-it-works.md#streams-and-flow-control)
+**<a id="wasted-frame"></a>Wasted frame** - A frame from the app that does no work. Examples are an unknown type, an unknown or unopened stream id, an out-of-range `res` status, a rotation that fails or changes nothing, and a stream ended with `err`. More than `WASTED_FRAMES_PER_HOUR` closes the socket with 4003. [Streams](how-it-works.md#streams-and-flow-control)
 
 **<a id="window"></a>Window** - The most bytes the app may have sent and not yet had acknowledged on one stream, `WINDOW_BYTES` (4 MiB by default). Also the `STALL_TIMEOUT_S` interval in which a listener must drain. [Flow control](how-it-works.md#streams-and-flow-control)
 

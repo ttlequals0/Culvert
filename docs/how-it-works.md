@@ -27,10 +27,10 @@ Podcast app --HTTPS--> Worker (router) --> Durable Object (one per instance)
                                                   ^
                                                   | WebSocket, opened from the instance
                                                   |
-                                           MinusPod relay client
+                                           App relay client
                                                   |
                                                   v in-process call
-                                           MinusPod feed routes
+                                           App feed routes
 ```
 
 - The Worker checks the URL shape, hashes the [route token](glossary.md#route-token) and reads that hash's row in [D1](glossary.md#d1). No row answers 404, a [tombstone](glossary.md#tombstone) answers 410, a ban answers 429. Otherwise it hands off to the [Durable Object](glossary.md#durable-object) named by the hash. These lookup refusals wake no Durable Object; stream and daily limits are checked inside the object.
@@ -54,13 +54,13 @@ Podcast app --HTTPS--> Worker (router) --> Durable Object (one per instance)
 
 ## Identity
 
-MinusPod generates three values, each 64 lowercase hex characters:
+The app generates three values, each 64 lowercase hex characters:
 
 | Value | Visibility | Use |
 |---|---|---|
 | [Route token](glossary.md#route-token) | Public. In every remote feed URL, and sent to the relay. | Routes a request to the instance |
 | [Instance secret](glossary.md#instance-secret) | Private. Sent on socket connect and secret rotation. | Proves ownership of the route token |
-| [Show-name key](glossary.md#show-name-key) | Private. Never leaves MinusPod. | Keys the [slug hash](glossary.md#slug-hash) |
+| [Show-name key](glossary.md#show-name-key) | Private. Never leaves the app. | Keys the [slug hash](glossary.md#slug-hash) |
 
 The relay stores `sha256(route_token)` and `sha256(instance_secret)`, never the raw values. It never stores the show-name key.
 
@@ -105,7 +105,7 @@ At registration, rotation and tombstoning the object also writes the hash or tom
 A connected, idle instance costs nothing while its Durable Object [hibernates](glossary.md#hibernation).
 
 - Keepalive is the WebSocket control-frame ping from the app. The runtime answers it without waking the object, and the relay sends no pings. An ordinary frame does [wake](glossary.md#wake) the object ([status.md](status.md#checked-on-local-workerd-only)).
-- The heartbeat finds a socket that is attached but dead, for example on a machine that went to sleep. The `ready` frame tells the app to send the text `ping` every `HEARTBEAT_INTERVAL_S`. The runtime answers `pong` without waking the object and notes the time. A listener request that finds a socket silent for more than `HEARTBEAT_STALE_AFTER_S` closes it with 4005 and answers 503 `offline` at once, instead of waiting `RESPONSE_HEAD_TIMEOUT_S` for a 504. A frame of any kind from the app counts as a sign of life just as a `ping` does, so an app busy sending a large response is not dropped when its `ping` arrives late. An app that never pings is not checked.
+- The heartbeat finds a socket that is attached but dead, for example on a machine that went to sleep. The `ready` frame tells the app to send the text `ping` every `HEARTBEAT_INTERVAL_S`. The runtime answers `pong` without waking the object and notes the time. A listener request that finds a socket silent for more than `HEARTBEAT_STALE_AFTER_S` closes it with 4005 and answers 503 `offline` at once, instead of waiting `RESPONSE_HEAD_TIMEOUT_S` for a 504. A frame of any kind from the app counts as a sign of life just as a `ping` does. So an app busy sending a large response is not dropped when its `ping` arrives late. An app that never pings is not checked.
 - A redeploy or an evicted object ends the socket with no close frame. The app sees an abnormal close with no code and reconnects with exponential backoff and jitter, as for 1001, which the relay cannot send.
 
 ## Streams and flow control
@@ -139,13 +139,13 @@ Defaults are in [environment-variables.md](environment-variables.md).
 
 ## Bans
 
-A ban stops one instance (by token hash) or one network (by IP hash). It is written to D1 and mirrored into matching nonexpired instance rows before object notification. Network changes mirror every matching row; immediate notifications reach at most 500 objects. The object re-reads D1, closes its socket with 4002 if the instance is now limited, and keeps a ban flag of its own. If the push fails, the D1 change holds: the Worker answers a banned token 429 from its row, and the object adopts the change at its next connect or daily check. A [network ban](glossary.md#network-ban) reaches the instances whose last connect came from that network.
+A ban stops one instance (by token hash) or one network (by IP hash). It is written to D1 and mirrored into matching nonexpired instance rows before object notification. Network changes mirror every matching row; immediate notifications reach at most 500 objects. The object re-reads D1, closes its socket with 4002 if the instance is now limited, and keeps a ban flag of its own. If the push fails, the D1 change holds: the Worker answers a banned token 429 from its row. The object adopts the change at its next connect or daily check. A [network ban](glossary.md#network-ban) reaches the instances whose last connect came from that network.
 
 ## Expiry
 
 - A registration that has not connected for `IDLE_EXPIRY_DAYS` is deleted by the object's alarm.
 - "Last connected" is the last moment a socket was open: a connect sets it, the socket closing sets it, and the daily alarm sets it while a socket is open. D1 keeps only the last-connected day, for the admin routes.
-- On expiry the object writes the tombstone to D1 first and to its own storage last, drops everything else, and replaces the secret hash and clears the network hashes in D1. The token hash and tombstone stay. A tombstoned token cannot be registered again and answers 410, so nobody holding an old feed URL can claim the address.
+- On expiry the object writes the tombstone to D1 first and to its own storage last, and drops everything else. It also replaces the secret hash and clears the network hashes in D1. The token hash and tombstone stay. A tombstoned token cannot be registered again and answers 410, so nobody holding an old feed URL can claim the address.
 - An address tombstoned by an operator while its socket is open closes the socket with 4004 at the next daily check.
 - Usage rows older than `USAGE_RETENTION_DAYS` are deleted by the hourly trigger.
 - With `TOMBSTONE_RETENTION_DAYS` set, the alarm deletes the tombstone, in D1 and in the object, that many days after expiry, and the address can be claimed again.
@@ -164,11 +164,11 @@ A Durable Object has one [alarm](glossary.md#alarm) slot, shared by four jobs. I
 
 Jobs run in the order flush, check, expire, purge, so an expiring instance writes its usage first. A job that throws is retried after `ALARM_RETRY_S` and the others still run. The handler never lets an exception out, because the platform retries an uncaught one only six times. A connect, a socket closing, a finished stream and an operator's refresh all update the due times.
 
-Estimated cost, not measured on a deployed relay: every alarm counts as a Durable Object request and wakes a hibernated object, so a registered instance costs one check a day until it expires, connected or not. A check reads two D1 rows and writes one only when the last-connected day or network changed. Each schedule change, counter save and `setAlarm` is a row in the object's storage. The separate hourly Worker cron runs two `DELETE` statements, plus a few aggregate reads when a webhook URL is set.
+Estimated cost, not measured on a deployed relay: every alarm counts as a Durable Object request and wakes a hibernated object. So a registered instance costs one check a day until it expires, connected or not. A check reads two D1 rows and writes one only when the last-connected day or network changed. Each schedule change, counter save and `setAlarm` is a row in the object's storage. The separate hourly Worker cron runs two `DELETE` statements, plus a few aggregate reads when a webhook URL is set.
 
 ## Add page
 
-`GET /add` serves one static HTML page that MinusPod's QR code opens on a phone. The QR code holds `https://relay.example.com/add#<feed address>`, and the browser does not send the fragment to the relay. Selecting a subscription button can send the feed address to the selected app or service. The page's script reads the address in the browser, checks that it is a feed on this same relay, and offers a Copy link button and a list of podcast apps. The relay reads nothing from an instance for this page, and it calls no D1 or Durable Object, so it works when D1 is down.
+`GET /add` serves one static HTML page that MinusPod's QR code opens on a phone. The QR code holds `https://relay.example.com/add#<feed address>`, and the browser does not send the fragment to the relay. Selecting a subscription button can send the feed address to the selected app or service. The page's script reads the address in the browser and checks that it is a feed on this same relay. It offers a Copy link button and a list of podcast apps. The relay reads nothing from an instance for this page, and it calls no D1 or Durable Object, so it works when D1 is down.
 
 ## Stored data
 
