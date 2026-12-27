@@ -26,7 +26,7 @@ AdSieve: the major must match and the relay's minor must be equal or newer.
 On a mismatch MinusPod pauses Culvert and reports that the relay version is
 not supported.
 
-Audicle follows the same contract and pins version 0.3.0.
+Audicle follows the same contract. Its client pins 0.1.0, and its vendored fixtures are from 0.3.0.
 
 A new optional field, or a frame the app sends only after the relay advertises it, is a minor change. The `ready` heartbeat of 0.3.0 is one.
 
