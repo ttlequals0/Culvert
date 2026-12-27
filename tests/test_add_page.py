@@ -74,6 +74,11 @@ def test_the_page_is_self_contained() -> None:
     assert '<meta name="robots" content="noindex">' in ADD_HTML
 
 
+def test_the_page_names_no_app() -> None:
+    assert "MinusPod" not in ADD_HTML
+    assert "Open this page from the QR code in your podcast server." in SCRIPT
+
+
 def test_add_needs_no_database() -> None:
     db = FailingDatabase()
     assert classify("GET", "/add").kind is RouteKind.ADD
