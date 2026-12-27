@@ -72,7 +72,7 @@ Someone running their own relay can change the periods ([environment-variables.m
 
 ## Your own server
 
-The values that make up your address are created by your MinusPod server and stored there, encrypted. The relay holds only hashes to check them against. Turning Culvert off stops your server from connecting, and the relay's record of it expires on its own.
+The values that make up your address are created by your server (MinusPod or Audicle) and stored there, encrypted. Audicle's encrypted storage is in its next release. The relay holds only hashes to check them against. Turning Culvert off stops your server from connecting, and the relay's record of it expires on its own.
 
 ## Complaints
 
