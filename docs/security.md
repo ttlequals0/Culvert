@@ -31,7 +31,7 @@ The relay passes the listener's IP and user agent to your server (MinusPod or Au
 
 - Only `sha256` hashes of the route token and instance secret are stored. A network is stored only as an HMAC under `IP_HASH_SECRET`, with an IPv6 address cut to its /48 (the AdSieve rule). The AdSieve instance ID is not reused.
 - The [show-name key](glossary.md#show-name-key) never leaves the app. The route token is not used as a key, because it is public and show names could be guessed and confirmed.
-- MinusPod and Audicle both keep all three values encrypted in their own databases, so a database backup holds them. MinusPod keeps them in its settings table. Audicle uses AES-256-GCM with a key from `AUDICLE_MASTER_PASSPHRASE` or a key file generated on a fresh install, and Culvert cannot be turned on there without that key. That is in Audicle's next release. Restoring with the saved key brings back the same URLs.
+- MinusPod and Audicle both keep all three values encrypted in their own databases, so a database backup holds them. MinusPod keeps them in its settings table. Audicle uses AES-256-GCM with a key from `AUDICLE_MASTER_PASSPHRASE` or a key file generated on a fresh install, and Culvert cannot be turned on there without that key. Audicle's encryption is in its next release. Restoring with the saved key brings back the same URLs.
 - Worker secrets are never part of settings, so a settings value cannot leak one. `ADMIN_TOKEN` and `IP_HASH_SECRET` under 32 characters count as unset ([environment-variables.md](environment-variables.md#secrets)).
 - The admin token and signatures are compared in constant time.
 - The deploy token acts on one zone, but it can list the names of every zone on the account. Keep it in the `production` environment only.
