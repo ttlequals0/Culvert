@@ -168,7 +168,7 @@ Estimated cost, not measured on a deployed relay: every alarm counts as a Durabl
 
 ## Add page
 
-`GET /add` serves one static HTML page that MinusPod's QR code opens on a phone. The QR code holds `https://relay.example.com/add#<feed address>`, and the browser does not send the fragment to the relay. Selecting a subscription button can send the feed address to the selected app or service. The page's script reads the address in the browser and checks that it is a feed on this same relay. It offers a Copy link button and a list of podcast apps. The relay reads nothing from an instance for this page, and it calls no D1 or Durable Object, so it works when D1 is down.
+`GET /add` serves one static HTML page that the QR code in MinusPod or Audicle opens on a phone. The QR code holds `https://relay.example.com/add#<feed address>`, and the browser does not send the fragment to the relay. Selecting a subscription button can send the feed address to the selected app or service. The page's script reads the address in the browser and checks that it is a feed on this same relay. It offers a Copy link button and a list of podcast apps. The relay reads nothing from an instance for this page, and it calls no D1 or Durable Object, so it works when D1 is down.
 
 ## Stored data
 
