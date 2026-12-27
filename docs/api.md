@@ -2,12 +2,12 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-The relay serves three HTTP surfaces. The machine-readable contract stays in `contract/`, because MinusPod vendors its fixtures. Every route the Worker serves is in one of these documents, and a test checks it.
+The relay serves three HTTP surfaces. The machine-readable contract stays in `contract/`, because MinusPod and Audicle vendor its fixtures. Every route the Worker serves is in one of these documents, and a test checks it.
 
 | Surface | Who calls it | Specification |
 |---|---|---|
-| [Listener and public](#listener-and-public) | Podcast apps, MinusPod, deploy checks | [contract/openapi.json](../contract/openapi.json) |
-| [Connect and WebSocket](#connect-and-websocket) | MinusPod instances | [contract/protocol.md](../contract/protocol.md), [contract/openapi.json](../contract/openapi.json) |
+| [Listener and public](#listener-and-public) | Podcast apps, MinusPod, Audicle, deploy checks | [contract/openapi.json](../contract/openapi.json) |
+| [Connect and WebSocket](#connect-and-websocket) | MinusPod and Audicle instances | [contract/protocol.md](../contract/protocol.md), [contract/openapi.json](../contract/openapi.json) |
 | [Admin](#admin-surface) | The operator | [contract/admin-openapi.json](../contract/admin-openapi.json) |
 
 The contract has its own version, separate from the server version ([releasing.md](releasing.md#versions)). Fixtures are in [contract/fixtures](../contract/fixtures/README.md).

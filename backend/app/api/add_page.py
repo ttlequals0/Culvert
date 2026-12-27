@@ -11,7 +11,6 @@ STYLE = """
 body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.5 Roboto,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:34rem;margin:0 auto;padding:1.5rem 1rem 2.5rem}
 .sprite{position:absolute;width:0;height:0;overflow:hidden}
-.brand{margin:0 0 .25rem;color:var(--muted);font-size:.875rem;font-weight:500}
 h1{font-size:1.5rem;line-height:1.25;margin:0 0 1.5rem}
 h2{font-size:1.1rem;margin:2rem 0 .75rem}
 ul{list-style:none;margin:0;padding:0;display:grid;gap:.75rem}
@@ -166,7 +165,7 @@ SCRIPT = """
     var app = document.getElementById('app');
     var address = validate(location.hash.slice(1), location.origin);
     if (address === null) {
-      app.appendChild(el('p', 'Open this page from the QR code in MinusPod.'));
+      app.appendChild(el('p', 'Open this page from the QR code in your podcast server.'));
       return;
     }
     history.replaceState(null, '', location.pathname);
@@ -199,7 +198,6 @@ TEMPLATE = """<!DOCTYPE html>
 <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
 </svg>
 <main>
-<p class="brand">MinusPod</p>
 <h1>Add this podcast</h1>
 <div id="app"></div>
 <noscript><p>This page needs JavaScript.</p></noscript>

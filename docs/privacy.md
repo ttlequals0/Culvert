@@ -15,7 +15,7 @@ This page says what the relay can see, what it keeps and for how long. The techn
 
 TLS ends at Cloudflare, so the Worker handles each request and response in the clear as it passes through. That includes the feed, the audio, the [feed key](glossary.md#feed-key) in the address, and the listener's IP address and user agent.
 
-The relay passes the listener's IP address and user agent on to your MinusPod server, which uses them for rate limits, Download History and its user agent blocklist. The relay itself stores and logs neither.
+The relay passes the listener's IP address and user agent on to your server (MinusPod or Audicle). MinusPod uses them for rate limits, Download History and its user agent blocklist. Audicle writes the address to its own access log. The relay itself stores and logs neither.
 
 Show names are not in remote addresses: each slug is replaced by a hash made with a [show-name key](glossary.md#show-name-key) that never leaves your server. The relay still passes the feed itself, so it can see show names in the traffic.
 
@@ -38,7 +38,7 @@ In a [D1](glossary.md#d1) database, for the admin routes and to check that an ad
 
 The IP hash is salted, and an IPv6 address is cut to its /48 before hashing. A [tombstone](glossary.md#tombstone) is the record of an expired address.
 
-D1 also holds a small table of totals for the whole relay, such as how many requests failed with each kind of error on a day and how many operator notices were sent in an hour. None of it refers to a server.
+D1 also holds a small table of totals for the whole relay. Examples are how many requests failed with each kind of error on a day and how many operator notices were sent in an hour. None of it refers to a server.
 
 ## What the relay never stores
 
@@ -50,7 +50,7 @@ D1 also holds a small table of totals for the whole relay, such as how many requ
 
 ## The add page
 
-The page at `/add` is the same for everyone and is not tied to a server. The feed address is carried in the URL fragment, which the browser never sends to the relay, and the page's script removes the fragment from the history entry once it has read it. The Pocket Casts and AntennaPod buttons hand the address, which contains the feed key, to those services' websites, under their own privacy terms.
+The page at `/add` is the same for everyone and is not tied to a server. The feed address is carried in the URL fragment, which the browser never sends to the relay. The page's script removes the fragment from the history entry once it has read it. The Pocket Casts and AntennaPod buttons hand the address, which contains the feed key, to those services' websites, under their own privacy terms.
 
 ## Logs
 
