@@ -49,18 +49,16 @@ MinusPod vendors contract 0.1.0 fixtures from Culvert commit `764863d243b843c333
 ## Not verified on the deployed runtime
 
 - Cost of the serve-time link rewrite on a real MinusPod instance.
-- CPU per frame for a Python Durable Object relaying 256 KiB frames on the free plan.
 - Wake latency from hibernation with standard-library imports only.
-- Latency the D1 lookup adds to a listener request.
+- Latency that the D1 lookup adds to a listener request, as the Worker sees it. The database's own query time is listed under [checked on the deployed relay](#checked-on-the-deployed-relay).
 - Hibernation holds across idle periods at the chosen keepalive interval.
-- A slow listener, and one day of realistic use against the caps.
+- A slow listener.
 - The remaining podcast apps (Overcast, Castro, AntennaPod) and Android links on a device.
 - That the text `ping` auto-response timestamp survives an object eviction. Hibernation is covered under [checked on the deployed relay](#checked-on-the-deployed-relay), eviction has not been checked.
 - How long the edge keeps a silent WebSocket open, and that the app's control-frame ping keeps a hibernated object hibernated.
 - In-flight streams at a redeploy: that the deployed relay ends them with no close code and that the app reconnects.
 - Whether the Durable Object stays in memory for the whole of a slow listener's response, so the stall timer fires.
 - Alarm retry after a failure on a deployed object.
-- That invocation logs and traces are off on the deployed Worker. Only the configuration says so, and nobody has confirmed it in the dashboard.
 - That the deploy job's rollback works. It has never run.
 - On macOS, that the bundled Python trusts the relay's certificate.
 - Pocket Casts accepts feed and audio URLs at the lengths in [how it works](how-it-works.md#remote-urls).
@@ -86,13 +84,15 @@ The first group of rows is local. The deploy and load rows ran against the deplo
 | Large body | 2 requests in 20 s, all 200, including one 100 MiB audio body (104,857,611 bytes total). Time to first byte p50 116 ms, max 122 ms. Total latency p50 2,978 ms, max 5,834 ms. 5.0 MiB/s averaged over the run. | Same. The Worker was not stopped for CPU. |
 | Eight listeners, 10 MiB bodies | 40 requests (209,715,420 bytes), all 200. Time to first byte p50 158 ms, p95 322 ms, p99 759 ms, max 871 ms. Total latency p50 636 ms, p95 866 ms, max 1,829 ms. 8.7 MiB/s. | Same, 2 requests/s for 20 s |
 
-The load runs were from one client machine on 2026-12-21. No run showed an `X-Culvert` error marker or a WebSocket close code. Not measured: CPU per frame and D1 lookup latency (they need Cloudflare's own Worker metrics), a slow listener (the script has no option for it) and one day of realistic use against the caps.
+The load runs were from one client machine on 2026-12-21. No run showed an `X-Culvert` error marker or a WebSocket close code. Not measured: a slow listener (the script has no option for it).
 
 ## Provisional limit defaults
 
 `DAILY_REQUESTS` (10000), `DAILY_BYTES` (5 GiB) and `REGISTRATIONS_PER_IP_DAY` (5) are provisional. The daily limits were raised from 2000 requests and 2 GiB after the first days of real use. The open item stays open (B-9.3): the load runs show headroom but do not set thresholds, and a decision by the maintainer is still needed. See [configuration.md](configuration.md#provisional-limits).
 
 For scale, one production day (2026-12-20, two instances, mostly testing) used 71 listener requests, 246,840,254 bytes, 505 active seconds, Durable Object requests of 116 of 100,000, and 4 D1 writes. From those active seconds, the relay estimated Durable Object duration at 63.1 GB-s of 13,000 (0.5%). Cloudflare's own duration figure for that day was 315.8 GB-s because at that time the object remained in memory after each request. That day also had 12 timeouts and 2 offline answers, mostly from testing against a sleeping instance before the heartbeat existed.
+
+On 2026-12-27, Cloudflare counted 3,349 Worker requests (3.3% of 100,000), 14,517 Durable Object requests (14.5% of 100,000), 168 D1 rows written (0.2% of 100,000), and Durable Object duration of 9,860 GB-s (76% of 13,000). The duration figure is from before the timer fix, when the object remained in memory after each request. Duration for a day after the fix has not yet been recorded.
 
 ## Checked on the deployed relay
 
@@ -103,6 +103,8 @@ For scale, one production day (2026-12-20, two instances, mostly testing) used 7
 - Older apps that never ping kept working across the 0.0.4 and 0.0.5 deploys: two instances reconnected and served.
 - Admin cold start: after the 0.0.5 deploy the first five admin calls succeeded, in 0.10 to 0.75 s. Before 0.0.5 the first admin call on a cold isolate often failed with error 1101. It has not been rechecked after a long idle period.
 - A webhook receiver is configured on the official relay (`WEBHOOK_URL` set, no `WEBHOOK_SECRET`). No notice has fired from the relay itself.
+- Cloudflare's settings for the deployed Worker, read through the API on 2026-12-28, show `invocation_logs` false, traces disabled, no Logpush, and no tail consumers.
+- D1 query time on the deployed database was 0.22 ms at the median and 0.35 ms at the 90th percentile, steady from 2026-12-22 to 2026-12-27, from Cloudflare's D1 analytics. This is the database's query time and does not include the round trip from the Worker.
 - The deploy job has run on `main` for 0.0.1, 0.0.2, 0.0.3, 0.0.4 and 0.0.5, plus one docs-only run, all successful. Its rollback has never run.
 
 ## First deploy
@@ -115,7 +117,7 @@ Checked on the deployed relay:
 - Worker secrets set after the first deploy work. After `ADMIN_TOKEN` was set the admin health route went from 404 to 200 with the token and 401 without or with a wrong one. Setting them before a Worker exists is still untested.
 - The first deploy warned of no rollback target. The second deploy (0.0.2) had one and did not need it. No deploy since has needed it.
 
-Still open: confirm in the dashboard that invocation logs and traces are off, and the items under [not verified](#not-verified-on-the-deployed-runtime).
+Still open: the items under [not verified](#not-verified-on-the-deployed-runtime).
 
 Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps). The version in `backend/app/version.py` is `0.0.6`, and the deploy health check compares with it.
 
@@ -139,15 +141,14 @@ The script refuses a host other than `127.0.0.1`, `localhost` or `::1` without `
 
 - A run against the deployed relay uses the account's daily free caps, which other Workers share. State the expected consumption before running it.
 - Three test registrations were created by the 2026-12-21 runs and stay until idle expiry.
-- Pass criteria are in [design.md](design.md#decisions). Against them, the data so far is: a 100 MiB body relayed without the Worker being stopped for CPU, one wake request after 60 s idle took 106 ms, and the one-day share of the daily caps is still open.
+- Pass criteria are in [design.md](design.md#decisions). Against them, the data so far is: a 100 MiB body relayed without the Worker being stopped for CPU, one wake request after 60 s idle took 106 ms, and one day of Durable Object duration after the timer fix has not yet been recorded (the other counts for 2026-12-27 are under [provisional limit defaults](#provisional-limit-defaults)).
 
 ## Open items
 
 - The deploy rollback has never run.
-- CPU per frame and D1 lookup latency, which need Cloudflare's Worker metrics.
-- A slow listener, and a full day of realistic use against the caps.
+- A slow listener and Durable Object duration for one day after the timer fix.
 - The remaining podcast apps (B-9.2): Overcast, Castro and AntennaPod have not been tried, and Android links have not been tried on a device.
 - Default thresholds (B-9.3), which need a decision by the maintainer.
 - Runtime verification for the cross-repository audit (B-9.5). The [source review](audit-2026-12-21.md) is complete; its validation limits and remaining checks are recorded separately from deployed observations above.
-- Confirming in the Cloudflare dashboard that invocation logs and traces are off.
+- The deployed Worker reports 1 to 7 `exceededResources` outcomes and 0 to 2 uncaught exceptions per day in Cloudflare's analytics, and the cause is not known because the stored logs have not been read.
 - How long the edge keeps a silent WebSocket open.

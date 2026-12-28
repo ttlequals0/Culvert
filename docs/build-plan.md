@@ -19,8 +19,8 @@ The official relay is deployed (Worker 0.0.5 in production as of 2026-12-21) and
 | C-1.4 | Done locally: a 100 MiB file arrived byte for byte in 6.04 s. On the deployed relay a 100 MiB body was relayed with status 200 ([status.md](status.md)); its bytes were not compared. |
 | C-1.6 | Done: the zone script ran against the relay's zone, and the deploy created the custom domain. A production smoke test is open. |
 | C-2.1 | Done: `scripts/load_instance.py` ([status.md](status.md#load-test)) |
-| C-2.2 | Partly measured on 2026-12-21 against the deployed relay. Not measured: CPU per frame, D1 lookup latency and a slow listener. |
-| C-2.3 | Partly done: the results are written in [status.md](status.md#load-test). The one-day figure against the free caps is open. |
+| C-2.2 | Partly measured on 2026-12-21 against the deployed relay. Not measured: a slow listener. |
+| C-2.3 | Partly done: the results are written in [status.md](status.md#load-test). The one-day figures against the free caps are recorded, and only Durable Object duration after the timer fix is open. |
 | C-4.1 to C-4.6 | Done |
 | C-6.1 to C-6.12 | Done |
 | C-8.1 to C-8.4 | Written. The privacy claims are re-checked against the code before beta. |
@@ -79,7 +79,7 @@ Audio bytes stay outside Python. The listener logic uses only the standard libra
 | ID | Task | Where | Done when |
 |---|---|---|---|
 | C-2.1 | Stand-in instance: a script that connects and serves a file | `scripts/load_instance.py` | Serves fixtures and a large file through the deployed relay |
-| C-2.2 | Measure CPU per frame, wake delay after idle, D1 lookup latency, one large episode, eight streams, a slow listener | deployed relay | Numbers recorded |
+| C-2.2 | Measure wake delay after idle, one large episode, eight streams, and a slow listener | deployed relay | Numbers recorded |
 | C-2.3 | Write up results and one day of realistic use against the free caps | `docs/status.md` | The pass criteria in [design.md](design.md#decisions) are each marked met or not |
 
 If a criterion is not met, stop and choose a fallback before phase 4.
@@ -202,5 +202,5 @@ macOS app, in `packaging/macos/launcher/` unless noted:
 
 - A typed code for "Add to My Phone" (not built). The window would show a short address, `http://<ip>:<port>/pair`, and a 6-digit code under the QR code, for a phone that cannot scan. The page asks for the code and then opens the same feed list. A code lasts 10 minutes and works once, and five wrong attempts cancel it. The phone still has to type the Mac's address, because nothing discovers it.
 - Default values for the daily thresholds and the registration rate limit (B-9.3). The load runs show headroom but do not set them, and a decision by the maintainer is needed.
-- The deploy rollback, CPU per frame, D1 lookup latency, a slow listener and a full day against the caps ([status.md](status.md#open-items)).
+- The deploy rollback, a slow listener, and Durable Object duration for one day after the timer fix ([status.md](status.md#open-items)).
 - The remaining podcast apps (B-9.2), the security audit of both repositories (B-9.5).

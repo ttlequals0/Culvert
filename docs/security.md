@@ -56,7 +56,7 @@ A tombstone in either store wins over its absence in the other, because it only 
 
 - Every listener response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`. All instances share one origin, and none may serve markup or script there. An origin cannot send either.
 - Plain `http` is answered 301 by the zone with Always Use HTTPS on, and 308 by the Worker as the backstop. The relay's own answers carry `Cache-Control: no-store`.
-- `wrangler.toml` disables invocation logs and traces, which can store headers and client addresses. Deployment settings still need dashboard verification.
+- `wrangler.toml` disables invocation logs and traces, which can store headers and client addresses. On the official relay, the deployed settings were confirmed through Cloudflare's API ([status](status.md#checked-on-the-deployed-relay)).
 - The webhook sender does not follow redirects. Ban reasons cannot hold an address or a long hex value, and the ban route never echoes its input.
 - No exception leaves the Worker or an object: it is logged by class name and answered 500.
 - The listener modules, the socket handler and the Durable Object import only the standard library. The entry module imports FastAPI at load, which puts it in the deploy-time snapshot, and the admin app runs only after an admin request is authorized.

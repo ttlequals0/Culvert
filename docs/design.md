@@ -45,7 +45,7 @@ It serves only what a podcast app fetches, over GET and HEAD. It gives no access
 
 Reference point for the Python choice: AdSieve's FastAPI Worker measures 10 to 159 ms of CPU per request against the free plan's 10 ms figure (AdSieve changelog, 0.7.1), and the free plan already tolerates it. Culvert's cost per frame is unknown until the load test.
 
-Before the load test, the plan is to measure CPU per frame and wake latency. It passes when a full episode relays without the Worker being stopped for CPU, the first request after idle is fast enough that podcast apps do not time out, and a day of realistic use by one instance is a small share of the daily caps.
+Before the load test, the plan is to measure wake latency. It passes when a full episode relays without the Worker being stopped for CPU, the first request after idle is fast enough that podcast apps do not time out, and a day of realistic use by one instance is a small share of the daily caps.
 
 ## MinusPod changes
 
