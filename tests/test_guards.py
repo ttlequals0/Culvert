@@ -200,6 +200,21 @@ def test_nothing_in_backend_references_the_cache_api() -> None:
         assert not pattern.search(path.read_text()), f"{path} references the Cache API"
 
 
+def test_nothing_in_backend_uses_an_asyncio_timer() -> None:
+    # Pyodide leaves the JS timer pending after a cancel, which blocks hibernation.
+    module_calls = {"sleep", "wait_for", "timeout"}
+    loop_calls = {"call_later", "call_at"}
+    for path in BACKEND.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+                continue
+            name, owner = node.func.attr, node.func.value
+            on_asyncio = isinstance(owner, ast.Name) and owner.id == "asyncio"
+            timed_wait = name == "wait" and any(k.arg == "timeout" for k in node.keywords)
+            bad = name in loop_calls or (on_asyncio and (name in module_calls or timed_wait))
+            assert not bad, f"{path}:{node.lineno} uses an asyncio timer"
+
+
 def test_the_log_function_takes_only_the_allowed_fields() -> None:
     assert list(inspect.signature(log.log_event).parameters) == [
         "route_class",

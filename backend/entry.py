@@ -21,6 +21,8 @@ from js import (  # type: ignore[import-not-found]
     Uint8Array,
     WebSocketPair,
     WebSocketRequestResponsePair,
+    clearTimeout,
+    setTimeout,
 )
 from js import Request as JsRequest
 from js import Response as JsResponse
@@ -76,6 +78,44 @@ from app.utils.security import admin_token_ok, secret_usable
 JSON_HEADERS = {"content-type": "application/json"}
 CONTROL_URL = "https://relay.internal/control/refresh"
 WEBHOOK_TIMEOUT_MS = 10_000
+
+
+def start_timer(seconds: float, callback: Callable[[], None]) -> Callable[[], None]:
+    """Start a JS timer. Returns a function that clears it, safe to call repeatedly."""
+    # asyncio timers are not used: Pyodide leaves the JS timer pending after a cancel, which blocks hibernation.
+    proxy = create_proxy(callback)
+    handle = setTimeout(proxy, int(seconds * 1000))
+    cleared = False
+
+    def clear() -> None:
+        nonlocal cleared
+        if not cleared:
+            cleared = True
+            clearTimeout(handle)
+            proxy.destroy()
+
+    return clear
+
+
+async def sleep(seconds: float) -> None:
+    """Sleep on a JS timer that is cleared when the task is cancelled."""
+    fired: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    clear = start_timer(seconds, lambda: fired.done() or fired.set_result(None))
+    try:
+        await fired
+    finally:
+        clear()
+
+
+async def head_arrived(head: asyncio.Future[Any], timeout: float) -> bool:
+    """Wait for the response head up to the timeout. The timer is cleared on every path."""
+    fired: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    clear = start_timer(timeout, lambda: fired.done() or fired.set_result(None))
+    try:
+        await asyncio.wait([head, fired], return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        clear()
+    return head.done()
 
 
 def load_settings(env: Any) -> Settings:
@@ -384,8 +424,7 @@ class Relay(DurableObject):  # type: ignore[misc]
             await self.run(opened.actions, epoch)
             await self.arm()
             timeout = self.core.settings.limits.response_head_timeout_s
-            done, _ = await asyncio.wait([head], timeout=timeout)
-            if not done:
+            if not await head_arrived(head, timeout):
                 await self.run(self.core.on_head_timeout(epoch, opened.id), epoch)
             outcome = await head
             if isinstance(outcome, failures.Answer):
@@ -412,7 +451,7 @@ class Relay(DurableObject):  # type: ignore[misc]
         """End the stream when its listener stalls, its app goes idle or it outlives the lifetime cap."""
         while (delay := self.core.stall_delay(item.epoch, item.id)) is not None:
             if delay > 0:
-                await asyncio.sleep(delay)
+                await sleep(delay)
             elif actions := self.core.on_stalled(item.epoch, item.id):
                 await self.run(actions, item.epoch)
                 return
