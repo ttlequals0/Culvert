@@ -6,6 +6,7 @@ socket and carries out the actions the logic in app.core.relay_object returns.
 
 import asyncio
 import json
+import math
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -82,25 +83,30 @@ WEBHOOK_TIMEOUT_MS = 10_000
 
 def start_timer(seconds: float, callback: Callable[[], None]) -> Callable[[], None]:
     """Start a JS timer. Returns a function that clears it, safe to call repeatedly."""
-    # asyncio timers are not used: Pyodide leaves the JS timer pending after a cancel, which blocks hibernation.
+    # Not asyncio: a cancelled Pyodide timer stays pending and blocks hibernation.
     proxy = create_proxy(callback)
-    handle = setTimeout(proxy, int(seconds * 1000))
+    handle = setTimeout(proxy, math.ceil(seconds * 1000))
     cleared = False
 
     def clear() -> None:
         nonlocal cleared
         if not cleared:
-            cleared = True
+            cleared = True  # proxy.destroy() may run only once
             clearTimeout(handle)
             proxy.destroy()
 
     return clear
 
 
+def timer_future(seconds: float) -> tuple[asyncio.Future[None], Callable[[], None]]:
+    """Return a future that resolves after the delay, and the function that clears its timer."""
+    fired: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    return fired, start_timer(seconds, lambda: fired.done() or fired.set_result(None))
+
+
 async def sleep(seconds: float) -> None:
     """Sleep on a JS timer that is cleared when the task is cancelled."""
-    fired: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-    clear = start_timer(seconds, lambda: fired.done() or fired.set_result(None))
+    fired, clear = timer_future(seconds)
     try:
         await fired
     finally:
@@ -109,8 +115,7 @@ async def sleep(seconds: float) -> None:
 
 async def head_arrived(head: asyncio.Future[Any], timeout: float) -> bool:
     """Wait for the response head up to the timeout. The timer is cleared on every path."""
-    fired: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-    clear = start_timer(timeout, lambda: fired.done() or fired.set_result(None))
+    fired, clear = timer_future(timeout)
     try:
         await asyncio.wait([head, fired], return_when=asyncio.FIRST_COMPLETED)
     finally:

@@ -206,13 +206,26 @@ def test_nothing_in_backend_uses_an_asyncio_timer() -> None:
     loop_calls = {"call_later", "call_at"}
     for path in BACKEND.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
-            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
-                continue
-            name, owner = node.func.attr, node.func.value
-            on_asyncio = isinstance(owner, ast.Name) and owner.id == "asyncio"
-            timed_wait = name == "wait" and any(k.arg == "timeout" for k in node.keywords)
-            bad = name in loop_calls or (on_asyncio and (name in module_calls or timed_wait))
-            assert not bad, f"{path}:{node.lineno} uses an asyncio timer"
+            if isinstance(node, ast.ImportFrom) and node.module == "asyncio":
+                names = {alias.name for alias in node.names} & module_calls
+                assert not names, f"{path}:{node.lineno} imports an asyncio timer"
+    entry = ast.parse((BACKEND / "entry.py").read_text())
+    timer_fn = next(
+        n for n in ast.walk(entry) if isinstance(n, ast.FunctionDef) and n.name == "start_timer"
+    )
+    allowed = range(timer_fn.lineno, (timer_fn.end_lineno or 0) + 1)
+    for path, node in backend_calls():
+        name = call_name(node)
+        if name == "setTimeout":
+            in_start_timer = path == BACKEND / "entry.py" and node.lineno in allowed
+            assert in_start_timer, f"{path}:{node.lineno} calls setTimeout outside start_timer"
+        if not isinstance(node.func, ast.Attribute):
+            continue
+        owner = node.func.value
+        on_asyncio = isinstance(owner, ast.Name) and owner.id == "asyncio"
+        timed_wait = name == "wait" and any(k.arg == "timeout" for k in node.keywords)
+        bad = name in loop_calls or (on_asyncio and (name in module_calls or timed_wait))
+        assert not bad, f"{path}:{node.lineno} uses an asyncio timer"
 
 
 def test_the_log_function_takes_only_the_allowed_fields() -> None:
@@ -235,7 +248,7 @@ def test_log_lines_hold_an_hour_rounded_time_and_the_four_fields() -> None:
     }
 
 
-def log_calls() -> list[tuple[Path, ast.Call]]:
+def backend_calls() -> list[tuple[Path, ast.Call]]:
     calls = []
     for path in BACKEND.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
@@ -254,7 +267,7 @@ def call_name(node: ast.Call) -> str:
 
 
 def test_every_log_write_goes_through_log_event() -> None:
-    for path, node in log_calls():
+    for path, node in backend_calls():
         name = call_name(node)
         if name in {"print", "warning", "error", "info", "debug", "exception", "critical"}:
             assert path == APP / "utils" / "log.py", f"{path}:{node.lineno} writes a log directly"
@@ -264,7 +277,7 @@ def test_every_log_write_goes_through_log_event() -> None:
 
 def test_no_log_call_includes_a_request_detail() -> None:
     seen = 0
-    for path, node in log_calls():
+    for path, node in backend_calls():
         if call_name(node) != "log_event":
             continue
         seen += 1
@@ -289,14 +302,14 @@ def test_the_only_auto_response_pair_is_ping_and_pong() -> None:
 
 def test_only_the_entry_point_writes_log_lines() -> None:
     # Admin routes, alarms, the hourly trigger and webhooks are plain modules that cannot log.
-    callers = {path for path, node in log_calls() if call_name(node) == "log_event"}
+    callers = {path for path, node in backend_calls() if call_name(node) == "log_event"}
     assert callers == {BACKEND / "entry.py"}
 
 
 def test_an_exception_is_logged_by_class_name_only() -> None:
     allowed = {"type(exc).__name__", "f'signal_{type(exc).__name__}'"}
     seen = 0
-    for path, node in log_calls():
+    for path, node in backend_calls():
         if call_name(node) != "log_event":
             continue
         for argument in [*node.args, *[k.value for k in node.keywords]]:
