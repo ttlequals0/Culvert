@@ -4,7 +4,7 @@
 
 What is built, how far it has been checked, what is measured and what is open. Server version 0.0.6 in this repository, contract 0.3.0, admin contract 0.1.0. The checks on the deployed relay below ran against 0.0.5. Facts below are as of 2026-12-21 (UTC).
 
-Two real MinusPod instances have connected and served feeds and audio through it, and Apple Podcasts and a Pocket Casts feed server have fetched through it. Load measurements ran against it on 2026-12-21. Many checks below ran on the test suite or on a local `pywrangler dev` Worker (local workerd). What is still open is under [open items](#open-items). Task order is in [build-plan.md](build-plan.md).
+Two real MinusPod instances have connected and served feeds and audio through it, and Apple Podcasts and a Pocket Casts feed server have fetched through it. Load measurements ran against it on 2026-12-21. Many checks below ran on the test suite or on a local `pywrangler dev` Worker (local workerd). What is still open is listed under [open items](#open-items). Task order is listed in [build-plan.md](build-plan.md).
 
 ## Contents
 
@@ -20,16 +20,16 @@ Two real MinusPod instances have connected and served feeds and audio through it
 
 ## Built
 
-The relay is built through the operations layer. Each item is in code and covered by tests, in `backend/`, `contract/`, `scripts/` and `.github/`:
+The relay is built through the operations layer. Each item is in code and covered by tests, in `backend/`, `contract/`, `scripts/`, and `.github/`:
 
 - The contract: frame specification, HTTP routes, fixtures, version 0.3.0.
-- The Worker: path and method checks, `/v1/health`, `/v1/contract`, the 308 to https in production (the zone answers 301 first while Always Use HTTPS is on), and the D1 lookup that wakes no Durable Object for a 404, 410, 429 (ban or kill switch) or 503 (D1 failure).
+- The Worker: path and method checks, `/v1/health`, `/v1/contract`, the 308 to https in production (the zone responds with 301 first while Always Use HTTPS is on), and the D1 lookup that wakes no Durable Object for a 404, 410, 429 (ban or kill switch), or 503 (D1 failure).
 - The Durable Object: Hibernation WebSocket, first-wins registration, secret check, one socket per instance (4001), close 1011 when accepting fails, rotation (D1 first), idle expiry with a tombstone (4004), optional purge, and D1 and object repair on connect and daily.
-- Streaming: GET and HEAD, ranges and conditional requests, multiplexing, the stream cap, window enforcement, `ack`, `cancel`, the stall, idle and lifetime ends, the text frame, wasted frame and rotation caps, and failure mapping with `X-Culvert`.
+- Streaming: GET and HEAD, ranges and conditional requests, multiplexing, the stream cap, window enforcement, `ack`, `cancel`, the stall, idle, and lifetime ends, the text frame, wasted frame, and rotation caps, and failure mapping with `X-Culvert`.
 - Limits: daily requests and bytes with per-instance overrides, the registration limit, the kill switch (var and runtime flag), close code 4002.
-- Operations: the usage flush, the admin API (limits, bans by token hash, network hash, feed address or an instance's network, instance view, health, metrics), four signed webhook events and a suppression notice, and fixed five-field logs with guard tests.
-- Deploy tooling: the `deploy` job in the `production` environment (on a push to `main` or by hand), version record, health check, rollback script, lock comparison, zone setup, the load script and the takedown form.
-- A test pins the privacy settings in `wrangler.toml`: invocation logs and traces off, no logpush and no tail consumers.
+- Operations: the usage flush, the admin API (limits, bans by token hash, network hash, feed address, or an instance's network, instance view, health, metrics), four signed webhook events and a suppression notice, and fixed five-field logs with guard tests.
+- Deploy tooling: the `deploy` job in the `production` environment (on a push to `main` or by hand), version record, health check, rollback script, lock comparison, zone setup, the load script, and the takedown form.
+- A test pins the privacy settings in `wrangler.toml`: invocation logs and traces off, no logpush, and no tail consumers.
 
 MinusPod includes Culvert in Beta on local `main` (2.105.1); this integration review uses the 2.105.2 checkout. The existing build-plan record reports macOS compilation and maintainer runs; this review adds no device verification.
 
@@ -39,12 +39,12 @@ MinusPod vendors contract 0.1.0 fixtures from Culvert commit `764863d243b843c333
 
 ## Checked on local workerd only
 
-- GET, HEAD, ranges, conditional requests and a 16 MiB body relayed byte for byte through a stand-in instance. The 100 MiB byte-identical relay check of C-1.4 passed locally in 6.04 s.
-- The stream cap, window enforcement, slow and stalled listeners, `cancel`, reconnect during a stream, rotation, malformed frames, a takeover, limits, bans, expiry, self-heal, the signed webhook, an unconfigured production relay and the kill switch.
-- Keepalive: after 15 seconds idle, control-frame pings were answered in about 1 ms and neither the constructor nor `webSocketMessage` ran, while an ordinary frame woke the object. A Worker stopped mid-stream gave the client close code 1006 and no close frame.
-- Alarms: a Python Durable Object's `alarm` handler runs, `setAlarm` takes milliseconds since the epoch, and an alarm set seconds ahead fires on time. The hourly handler runs under `pywrangler dev --test-scheduled`. The stall watcher's timer fires while a slow listener's response is open.
+- GET, HEAD, ranges, conditional requests, and a 16 MiB body relayed byte for byte through a stand-in instance. The 100 MiB byte-identical relay check of C-1.4 passed locally in 6.04 s.
+- The stream cap, window enforcement, slow and stalled listeners, `cancel`, reconnect during a stream, rotation, malformed frames, a takeover, limits, bans, expiry, self-heal, the signed webhook, an unconfigured production relay, and the kill switch.
+- Keepalive: after 15 seconds idle, control-frame pings were answered in about 1 ms, and neither the constructor nor `webSocketMessage` ran, while an ordinary frame woke the object. A Worker stopped mid-stream gave the client close code 1006 and no close frame.
+- Alarms: a Python Durable Object's `alarm` handler runs, `setAlarm` uses milliseconds since the epoch, and an alarm set seconds ahead fires on time. The hourly handler runs under `pywrangler dev --test-scheduled`. The stall watcher's timer fires while a slow listener's response is open.
 - Runtime quirks: `stub.fetch(url, init)` raises `TypeError` in Python, so the refresh push uses `stub.fetch(Request)`, and a plain `def` route on the FastAPI ASGI adapter fails with "can't start new thread", so every admin route is `async def`.
-- The 503 for a D1 error ran in the smoke test (with `instances` renamed away) and in the tests. The network ban of an instance ran in the smoke test, and its 409 in the tests only.
+- The 503 for a D1 error ran in the smoke test (with `instances` renamed away) and in the tests. The network ban of an instance ran in the smoke test, and its 409 only in the tests.
 
 ## Not verified on the deployed runtime
 
@@ -54,9 +54,9 @@ MinusPod vendors contract 0.1.0 fixtures from Culvert commit `764863d243b843c333
 - Hibernation holds across idle periods at the chosen keepalive interval.
 - A slow listener.
 - The remaining podcast apps (Overcast, Castro, AntennaPod) and Android links on a device.
-- That the text `ping` auto-response timestamp survives an object eviction. Hibernation is covered under [checked on the deployed relay](#checked-on-the-deployed-relay), eviction has not been checked.
+- That the text `ping` auto-response timestamp survives an object eviction. Hibernation is covered under [checked on the deployed relay](#checked-on-the-deployed-relay); eviction has not been checked.
 - How long the edge keeps a silent WebSocket open, and that the app's control-frame ping keeps a hibernated object hibernated.
-- In-flight streams at a redeploy: that the deployed relay ends them with no close code and that the app reconnects.
+- In-flight streams at a redeploy: that the deployed relay ends them without a close code and that the app reconnects.
 - Whether the Durable Object stays in memory for the whole of a slow listener's response, so the stall timer fires.
 - Alarm retry after a failure on a deployed object.
 - That the deploy job's rollback works. It has never run.
@@ -88,33 +88,33 @@ The load runs were from one client machine on 2026-12-21. No run showed an `X-Cu
 
 ## Provisional limit defaults
 
-`DAILY_REQUESTS` (10000), `DAILY_BYTES` (5 GiB) and `REGISTRATIONS_PER_IP_DAY` (5) are provisional. The daily limits were raised from 2000 requests and 2 GiB after the first days of real use. The open item stays open (B-9.3): the load runs show headroom but do not set thresholds, and a decision by the maintainer is still needed. See [configuration.md](configuration.md#provisional-limits).
+`DAILY_REQUESTS` (10000), `DAILY_BYTES` (5 GiB), and `REGISTRATIONS_PER_IP_DAY` (5) are provisional. The daily limits were raised from 2000 requests and 2 GiB after the first days of real use. The open item remains open (B-9.3): the load runs show headroom but do not set thresholds, and a decision by the maintainer is still needed. See [configuration.md](configuration.md#provisional-limits).
 
-For scale, one production day (2026-12-20, two instances, mostly testing) used 71 listener requests, 246,840,254 bytes, 505 active seconds, Durable Object requests of 116 of 100,000, and 4 D1 writes. From those active seconds, the relay estimated Durable Object duration at 63.1 GB-s of 13,000 (0.5%). Cloudflare's own duration figure for that day was 315.8 GB-s because at that time the object remained in memory after each request. That day also had 12 timeouts and 2 offline answers, mostly from testing against a sleeping instance before the heartbeat existed.
+For scale, one production day (2026-12-20, two instances, mostly testing) used 71 listener requests, 246,840,254 bytes, 505 active seconds, Durable Object requests of 116 of 100,000, and 4 D1 writes. From those active seconds, the relay estimated Durable Object duration at 63.1 GB-s of 13,000 (0.5%). Cloudflare's own duration figure for that day was 315.8 GB-s because at that time the object remained in memory after each request. That day also had 12 timeouts and 2 offline responses, mostly from testing against a sleeping instance before the heartbeat existed.
 
 On 2026-12-27, Cloudflare counted 3,349 Worker requests (3.3% of 100,000), 14,517 Durable Object requests (14.5% of 100,000), 168 D1 rows written (0.2% of 100,000), and Durable Object duration of 9,860 GB-s (76% of 13,000). The duration figure is from before the timer fix, when the object remained in memory after each request. Duration for a day after the fix has not yet been recorded.
 
 ## Checked on the deployed relay
 
 - Two real MinusPod instances connected and served feeds and audio through the relay.
-- Apple Podcasts followed a feed, refreshed it and downloaded a full episode (34,823,700 bytes) through the relay. A Pocket Casts feed server fetched a feed through it. Range requests (206) and HEAD work.
-- `GET /add` is live. It was exercised in a browser with a real feed address: the rows are right for each platform, Copy link works, the fragment is removed and the page makes no outside requests.
-- Heartbeat: with a pinging instance frozen (process stopped, socket left open), a listener request 15 s in still waited 30.4 s for a 504. At 80 s the relay answered 503 offline in 0.46 s and 0.10 s. On resume the instance logged close code 4005 and reconnected within 1 s. The auto-response timestamp works on the deployed runtime.
+- Apple Podcasts followed a feed, refreshed it, and downloaded a full episode (34,823,700 bytes) through the relay. A Pocket Casts feed server fetched a feed through it. Range requests (206) and HEAD work.
+- `GET /add` is live. It was exercised in a browser with a real feed address: the rows are right for each platform, Copy link works, the fragment is removed, and the page makes no outside requests.
+- Heartbeat: with a pinging instance frozen (process stopped, socket left open), a listener request 15 s in still waited 30.4 s for a 504. At 80 s, the relay responded with 503 offline in 0.46 s and 0.10 s. On resume, the instance logged close code 4005 and reconnected within 1 s. The auto-response timestamp works on the deployed runtime.
 - Older apps that never ping kept working across the 0.0.4 and 0.0.5 deploys: two instances reconnected and served.
-- Admin cold start: after the 0.0.5 deploy the first five admin calls succeeded, in 0.10 to 0.75 s. Before 0.0.5 the first admin call on a cold isolate often failed with error 1101. It has not been rechecked after a long idle period.
+- Admin cold start: after the 0.0.5 deploy, the first five admin calls succeeded, in 0.10 to 0.75 s. Before 0.0.5 the first admin call on a cold isolate often failed with error 1101. It has not been rechecked after a long idle period.
 - A webhook receiver is configured on the official relay (`WEBHOOK_URL` set, no `WEBHOOK_SECRET`). No notice has fired from the relay itself.
 - Cloudflare's settings for the deployed Worker, read through the API on 2026-12-28, show `invocation_logs` false, traces disabled, no Logpush, and no tail consumers.
 - D1 query time on the deployed database was 0.22 ms at the median and 0.35 ms at the 90th percentile, steady from 2026-12-22 to 2026-12-27, from Cloudflare's D1 analytics. This is the database's query time and does not include the round trip from the Worker.
-- The deploy job has run on `main` for 0.0.1, 0.0.2, 0.0.3, 0.0.4 and 0.0.5, plus one docs-only run, all successful. Its rollback has never run.
+- The deploy job has run on `main` for 0.0.1, 0.0.2, 0.0.3, 0.0.4, and 0.0.5, plus one docs-only run, all successful. Its rollback has never run.
 
 ## First deploy
 
 Checked on the deployed relay:
 
 - The deploy token in [installation.md](installation.md#api-tokens) is enough for a first deploy: migrations, a Worker that did not exist yet, the custom domain and its DNS record, and the record step.
-- `scripts/zone_setup.py` ran as documented (dry run, apply and `--check` exit 0) and created the cache ruleset with its single rule. Always Use HTTPS was already on and the script reported no change.
-- With Always Use HTTPS on, a plain `http` request is answered 301 by the zone. The Worker's 308 is the backstop.
-- Worker secrets set after the first deploy work. After `ADMIN_TOKEN` was set the admin health route went from 404 to 200 with the token and 401 without or with a wrong one. Setting them before a Worker exists is still untested.
+- `scripts/zone_setup.py` ran as documented (dry run, apply, and `--check` exit 0) and created the cache ruleset with its single rule. Always Use HTTPS was already on and the script reported no change.
+- With Always Use HTTPS on, a plain `http` request receives 301 from the zone. The Worker's 308 is the backstop.
+- Worker secrets set after the first deploy work. After `ADMIN_TOKEN` was set, the admin health route went from 404 to 200 with the token and 401 without or with an incorrect one. Setting them before a Worker exists is still untested.
 - The first deploy warned of no rollback target. The second deploy (0.0.2) had one and did not need it. No deploy since has needed it.
 
 Still open: the items under [not verified](#not-verified-on-the-deployed-runtime).
@@ -123,7 +123,7 @@ Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps)
 
 ## Load test
 
-`scripts/load_instance.py` registers stand-in instances on a relay, drives listener requests at them and reports latency (p50, p95, p99 and max for time to first byte and total time, status counts and close codes). After an idle gap it sends a wake request and reports that latency apart. Flags and defaults:
+`scripts/load_instance.py` registers stand-in instances on a relay, drives listener requests at them and reports latency (p50, p95, p99, and max for time to first byte and total time, status counts and close codes). After an idle gap it sends a wake request and reports that latency apart. Flags and defaults:
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -137,18 +137,18 @@ Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps)
 | `--i-own-this-relay` | off | Allow a non-local relay |
 | `--self-test` | off | Run against a local dev Worker |
 
-The script refuses a host other than `127.0.0.1`, `localhost` or `::1` without `--i-own-this-relay`. A remote run is capped at 5 instances, the relay's default registrations per network per day. There is no unregister path, so test registrations stay until idle expiry or an operator ban. The smoke job runs the script's `--self-test`.
+The script rejects a host other than `127.0.0.1`, `localhost` or `::1` without `--i-own-this-relay`. A remote run is capped at 5 instances, the relay's default registrations per network per day. There is no unregister path, so test registrations remain until idle expiry or an operator ban. The smoke job runs the script's `--self-test`.
 
 - A run against the deployed relay uses the account's daily free caps, which other Workers share. State the expected consumption before running it.
-- Three test registrations were created by the 2026-12-21 runs and stay until idle expiry.
-- Pass criteria are in [design.md](design.md#decisions). Against them, the data so far is: a 100 MiB body relayed without the Worker being stopped for CPU, one wake request after 60 s idle took 106 ms, and one day of Durable Object duration after the timer fix has not yet been recorded (the other counts for 2026-12-27 are under [provisional limit defaults](#provisional-limit-defaults)).
+- Three test registrations were created by the 2026-12-21 runs and remain until idle expiry.
+- Pass criteria are listed in [design.md](design.md#decisions). Against them, the data so far is: a 100 MiB body relayed without the Worker being stopped for CPU, one wake request after 60 s idle took 106 ms, and one day of Durable Object duration after the timer fix has not yet been recorded (the other counts for 2026-12-27 are under [provisional limit defaults](#provisional-limit-defaults)).
 
 ## Open items
 
 - The deploy rollback has never run.
 - A slow listener and Durable Object duration for one day after the timer fix.
-- The remaining podcast apps (B-9.2): Overcast, Castro and AntennaPod have not been tried, and Android links have not been tried on a device.
-- Default thresholds (B-9.3), which need a decision by the maintainer.
+- The remaining podcast apps (B-9.2): Overcast, Castro, and AntennaPod have not been tried, and Android links have not been tried on a device.
+- Default thresholds (B-9.3), which require a decision by the maintainer.
 - Runtime verification for the cross-repository audit (B-9.5). The [source review](audit-2026-12-21.md) is complete; its validation limits and remaining checks are recorded separately from deployed observations above.
 - The deployed Worker reports 1 to 7 `exceededResources` outcomes and 0 to 2 uncaught exceptions per day in Cloudflare's analytics, and the cause is not known because the stored logs have not been read.
 - How long the edge keeps a silent WebSocket open.

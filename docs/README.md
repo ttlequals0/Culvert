@@ -7,11 +7,11 @@ Start with the [project README](../README.md), then use these pages for details.
 ### Run a relay
 
 - [Installation](installation.md) - requirements and the first deployment on Cloudflare, step by step, and running your own relay for MinusPod
-- [Deployment](DEPLOYMENT.md) - the deploy job, upgrades, rollback and deploying by hand
+- [Deployment](DEPLOYMENT.md) - the deploy job, upgrades, rollback, and deploying by hand
 - [Configuration](configuration.md) - where settings live, changing a var, provisional limits, moving to a paid plan
-- [Environment variables](environment-variables.md) - every Worker var and secret with its default, unit and meaning
+- [Environment variables](environment-variables.md) - every Worker var and secret with its default, unit, and meaning
 - [Operations](operations.md) - monitoring, per-instance limits, the kill switch, bans and takedowns, webhooks, rotating secrets, logs, data loss
-- [Troubleshooting](troubleshooting.md) - what a listener, an instance and an operator see, by symptom
+- [Troubleshooting](troubleshooting.md) - what a listener, an instance, and an operator see, by symptom
 
 ### Understand it
 
@@ -23,14 +23,14 @@ Start with the [project README](../README.md), then use these pages for details.
 
 ### Integrate
 
-- [API](api.md) - the listener, connect and admin surfaces, with links to the contract
-- [Contract](../contract/README.md) - the wire protocol, OpenAPI documents, fixtures and contract versioning
-  - [Protocol](../contract/protocol.md) - frames, close codes, error codes, limits and flow control
+- [API](api.md) - the listener, connect, and admin surfaces, with links to the contract
+- [Contract](../contract/README.md) - the wire protocol, OpenAPI documents, fixtures, and contract versioning
+  - [Protocol](../contract/protocol.md) - frames, close codes, error codes, limits, and flow control
   - [Fixtures](../contract/fixtures/README.md) - one transcript per scenario
 
 ### Policies
 
-- [Privacy and retention](privacy.md) - what the relay sees, stores and logs, and for how long
+- [Privacy and retention](privacy.md) - what the relay sees, stores, and logs, and for how long
 - [Acceptable use](acceptable-use.md) - what the relay is for, limits and bans, complaints
 
 ### Project
