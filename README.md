@@ -15,20 +15,20 @@ Some podcast apps fetch feeds from their own servers, so they cannot reach a Min
 
 ## What it does and does not do
 
-- Serves only what a podcast app fetches: feeds, audio, artwork, transcripts and chapters. GET and HEAD only.
+- Serves only what a podcast app fetches: feeds, audio, artwork, transcripts, and chapters. GET and HEAD only.
 - Gives no access to the MinusPod or Audicle web UI or API.
-- Caches nothing and keeps no feed copy. An offline instance answers 503.
+- Caches nothing and retains no feed copy. An offline instance returns 503.
 - Does not hide traffic from the relay operator. TLS terminates at Cloudflare, so the operator and Cloudflare can see relayed traffic in transit.
 
 ## Quick start
 
-- To use a relay, turn on Culvert in MinusPod, or in Audicle under Settings > Services > Culvert (in Audicle's next release).
+- To use a relay, enable Culvert in MinusPod or in Audicle under Settings > Services > Culvert (in Audicle's next release).
 - To run your own, follow [docs/installation.md](docs/installation.md).
 - To develop, install [uv](https://docs.astral.sh/uv/) and Python 3.14, then run `scripts/run_ci_checks.sh`. See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 ## Documentation
 
-The index is [docs/README.md](docs/README.md). The wire contract, OpenAPI documents and fixtures are in [contract/](contract/README.md). To report a feed served through the relay, use the [takedown request form](https://github.com/ttlequals0/Culvert/issues/new?template=takedown-request.yml).
+The index is [docs/README.md](docs/README.md). The wire contract, OpenAPI documents, and fixtures are in [contract/](contract/README.md). To report a feed served through the relay, use the [takedown request form](https://github.com/ttlequals0/Culvert/issues/new?template=takedown-request.yml).
 
 ## Layout
 
@@ -36,13 +36,13 @@ The index is [docs/README.md](docs/README.md). The wire contract, OpenAPI docume
 |---|---|
 | `assets/` | Logo and icon, light and dark |
 | `backend/entry.py` | The Worker and the Durable Object. The only file that imports the Workers runtime. |
-| `backend/app/` | Plain Python the Worker runs. `api/admin/` is FastAPI, imported at Worker startup. |
-| `contract/` | Frame specification, OpenAPI documents and fixtures, with their own version |
+| `backend/app/` | Plain Python that the Worker runs. `api/admin/` is FastAPI, imported at Worker startup. |
+| `contract/` | Frame specification, OpenAPI documents, and fixtures, with their own version |
 | `docs/` | Documentation |
 | `migrations/` | D1 migrations |
-| `scripts/` | CI checks, the smoke test, deploy helpers and zone setup |
+| `scripts/` | CI checks, the smoke test, deploy helpers, and zone setup |
 | `tests/` | Tests, run by `scripts/run_ci_checks.sh` |
-| `wrangler.toml` | Worker, Durable Object, D1 and observability settings, with placeholder IDs |
+| `wrangler.toml` | Worker, Durable Object, D1, and observability settings, with placeholder IDs |
 
 ## License
 
