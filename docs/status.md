@@ -92,7 +92,7 @@ The load runs were from one client machine on 2026-12-21. No run showed an `X-Cu
 
 `DAILY_REQUESTS` (10000), `DAILY_BYTES` (5 GiB) and `REGISTRATIONS_PER_IP_DAY` (5) are provisional. The daily limits were raised from 2000 requests and 2 GiB after the first days of real use. The open item stays open (B-9.3): the load runs show headroom but do not set thresholds, and a decision by the maintainer is still needed. See [configuration.md](configuration.md#provisional-limits).
 
-For scale, one production day (2026-12-20, two instances, mostly testing) used 71 listener requests, 246,840,254 bytes, 505 active seconds, Durable Object duration of 63.1 GB-s of 13,000 (0.5%), Durable Object requests of 116 of 100,000 and 4 D1 writes. That day also had 12 timeouts and 2 offline answers, mostly from testing against a sleeping instance before the heartbeat existed.
+For scale, one production day (2026-12-20, two instances, mostly testing) used 71 listener requests, 246,840,254 bytes, 505 active seconds, Durable Object requests of 116 of 100,000, and 4 D1 writes. From those active seconds, the relay estimated Durable Object duration at 63.1 GB-s of 13,000 (0.5%). Cloudflare's own duration figure for that day was 315.8 GB-s because at that time the object remained in memory after each request. That day also had 12 timeouts and 2 offline answers, mostly from testing against a sleeping instance before the heartbeat existed.
 
 ## Checked on the deployed relay
 

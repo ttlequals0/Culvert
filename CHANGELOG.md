@@ -35,6 +35,7 @@ has its own version, in `contract/README.md`.
 
 ### Fixed
 
+- After each relayed request, the Durable Object remained in memory for up to the response head timeout or the stall timeout because a canceled timer was left pending. It now clears its timers and can hibernate as soon as the request ends, which reduces billed Durable Object duration.
 - Deployment errors redact the configured Cloudflare token before truncation, preventing partial tokens from appearing in the output.
 
 - Buffered response tails retain their stream slot and stall timeout until the listener drains them. HEAD and 204, 205 or 304 responses reject binary data.
