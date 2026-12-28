@@ -79,13 +79,15 @@ from app.utils.security import admin_token_ok, secret_usable
 JSON_HEADERS = {"content-type": "application/json"}
 CONTROL_URL = "https://relay.internal/control/refresh"
 WEBHOOK_TIMEOUT_MS = 10_000
+# setTimeout fires at once for a delay past a signed 32-bit number of milliseconds.
+MAX_TIMER_MS = 2**31 - 1
 
 
 def start_timer(seconds: float, callback: Callable[[], None]) -> Callable[[], None]:
     """Start a JS timer. Returns a function that clears it, safe to call repeatedly."""
     # Not asyncio: a cancelled Pyodide timer stays pending and blocks hibernation.
     proxy = create_proxy(callback)
-    handle = setTimeout(proxy, math.ceil(seconds * 1000))
+    handle = setTimeout(proxy, min(math.ceil(seconds * 1000), MAX_TIMER_MS))
     cleared = False
 
     def clear() -> None:
