@@ -80,7 +80,7 @@ async def check_worker_answers(port: int, version: str, contract: str) -> None:
         status, headers, _ = await request(port, "GET", path)
         expect(f"GET {path[:20]}", (status, "x-culvert" in headers), (404, False))
     status, headers, _ = await request(port, "GET", listener("/feed"))
-    expect("unknown token", status, 404)
+    expect("unknown token", (status, headers.get("x-culvert")), (404, "unknown_token"))
     expect_secured("404", headers)
     status, _, _ = await request(port, "POST", listener("/feed"))
     expect("POST on a listener path", status, 405)

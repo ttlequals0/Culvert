@@ -31,6 +31,8 @@ def with_marker(status: int, marker: XCulvert, **extra: str) -> Answer:
 
 
 NOT_FOUND = Answer(404)
+# Only for a token with no registration: a bare 404 would look like the instance answering 404.
+UNKNOWN_TOKEN = with_marker(404, XCulvert.UNKNOWN_TOKEN)
 METHOD_NOT_ALLOWED = Answer(405)
 BAD_REQUEST = Answer(400)
 INTERNAL_ERROR = Answer(500)

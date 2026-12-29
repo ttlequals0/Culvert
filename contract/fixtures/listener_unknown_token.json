@@ -1,7 +1,7 @@
 {
   "name": "listener_unknown_token",
-  "contract": "0.3.0",
-  "description": "A token with no registered hash: 404 from the Worker, no socket involved.",
+  "contract": "0.4.0",
+  "description": "A token with no registered hash: 404 unknown_token from the Worker, no socket involved.",
   "steps": [
     {
       "actor": "listener",
@@ -21,7 +21,9 @@
       "actor": "relay",
       "kind": "http_response",
       "status": 404,
-      "headers": {},
+      "headers": {
+        "x-culvert": "unknown_token"
+      },
       "body_b64": ""
     }
   ]

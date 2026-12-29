@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-What is built, how far it has been checked, what is measured and what is open. Server version 0.0.6 in this repository, contract 0.3.0, admin contract 0.1.0. The checks on the deployed relay below ran against 0.0.5. Facts below are as of 2026-12-21 (UTC).
+What is built, how far it has been checked, what is measured and what is open. Server version 0.0.7 in this repository, contract 0.4.0, admin contract 0.1.0. The checks on the deployed relay below ran against 0.0.5. Facts below are as of 2026-12-21 (UTC).
 
 Two real MinusPod instances have connected and served feeds and audio through it, and Apple Podcasts and a Pocket Casts feed server have fetched through it. Load measurements ran against it on 2026-12-21. Many checks below ran on the test suite or on a local `pywrangler dev` Worker (local workerd). What is still open is listed under [open items](#open-items). Task order is listed in [build-plan.md](build-plan.md).
 
@@ -22,7 +22,7 @@ Two real MinusPod instances have connected and served feeds and audio through it
 
 The relay is built through the operations layer. Each item is in code and covered by tests, in `backend/`, `contract/`, `scripts/`, and `.github/`:
 
-- The contract: frame specification, HTTP routes, fixtures, version 0.3.0.
+- The contract: frame specification, HTTP routes, fixtures, version 0.4.0.
 - The Worker: path and method checks, `/v1/health`, `/v1/contract`, the 308 to https in production (the zone responds with 301 first while Always Use HTTPS is on), and the D1 lookup that wakes no Durable Object for a 404, 410, 429 (ban or kill switch), or 503 (D1 failure).
 - The Durable Object: Hibernation WebSocket, first-wins registration, secret check, one socket per instance (4001), close 1011 when accepting fails, rotation (D1 first), idle expiry with a tombstone (4004), optional purge, and D1 and object repair on connect and daily.
 - Streaming: GET and HEAD, ranges and conditional requests, multiplexing, the stream cap, window enforcement, `ack`, `cancel`, the stall, idle, and lifetime ends, the text frame, wasted frame, and rotation caps, and failure mapping with `X-Culvert`.
@@ -35,7 +35,7 @@ MinusPod includes Culvert in Beta on local `main` (2.105.1); this integration re
 
 Not built: a daily D1 export, which is optional.
 
-MinusPod vendors contract 0.1.0 fixtures from Culvert commit `764863d243b843c3331026626284f4c55fbb29ae`. They differ from the current 0.3.0 fixtures. The client intentionally accepts newer minor versions; optional heartbeat behavior has separate tests.
+MinusPod vendors contract 0.1.0 fixtures from Culvert commit `764863d243b843c3331026626284f4c55fbb29ae`. They differ from the current 0.4.0 fixtures. The client intentionally accepts newer minor versions; optional heartbeat behavior has separate tests.
 
 ## Checked on local workerd only
 

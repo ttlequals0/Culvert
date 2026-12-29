@@ -52,7 +52,7 @@ def test_a_row_deleted_while_the_socket_is_live_is_back_at_the_daily_check() -> 
         core = ops.core()
         assert (await ops.connect(core)).refused is None
         await ops.db.execute("DELETE FROM instances")
-        assert await ops.listener() == failures.NOT_FOUND  # listeners see 404 until the check
+        assert await ops.listener() == failures.UNKNOWN_TOKEN  # listeners see 404 until the check
         ops.now += DAY + 1
         await ops.core().on_alarm(True)
         assert await ops.listener() == TOKEN_HASH
@@ -81,7 +81,7 @@ def test_a_wrong_secret_cannot_use_a_missing_row_to_register() -> None:
         await ops.connect(ops.core())
         await ops.db.execute("DELETE FROM instances")
         assert (await ops.connect(ops.core(), OTHER)).refused == failures.SECRET_REJECTED
-        assert await ops.listener() == failures.NOT_FOUND  # the refused connect wrote nothing
+        assert await ops.listener() == failures.UNKNOWN_TOKEN  # the refused connect wrote nothing
 
     run(ops, work)
 
@@ -267,7 +267,7 @@ def test_a_tombstone_is_dropped_after_its_retention_and_the_address_is_free() ->
         assert await ops.listener() == failures.EXPIRED  # one day in
         ops.now += DAY + 1
         await ops.core().on_alarm(False)
-        assert await ops.listener() == failures.NOT_FOUND
+        assert await ops.listener() == failures.UNKNOWN_TOKEN
         assert not list(ops.kv.execute("SELECT * FROM kv"))
         assert (await ops.connect(ops.core())).refused is None
 
@@ -622,7 +622,7 @@ def test_a_banned_token_cannot_register_before_it_ever_connected() -> None:
     async def work() -> None:
         await bans.add(ops.db, BanKind.TOKEN, TOKEN_HASH, "test", ops.today)
         assert (await ops.connect(ops.core())).refused is not None
-        assert await ops.listener() == failures.NOT_FOUND
+        assert await ops.listener() == failures.UNKNOWN_TOKEN
 
     run(ops, work)
 
@@ -742,7 +742,7 @@ def test_a_relay_without_the_ip_secret_refuses_registration_outside_development(
 
     async def work() -> None:
         assert (await ops.connect(ops.core(), ip="203.0.113.7")).refused == failures.UNAVAILABLE
-        assert await ops.listener() == failures.NOT_FOUND
+        assert await ops.listener() == failures.UNKNOWN_TOKEN
 
     run(ops, work)
 

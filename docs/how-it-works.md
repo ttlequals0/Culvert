@@ -33,7 +33,7 @@ Podcast app --HTTPS--> Worker (router) --> Durable Object (one per instance)
                                            App feed routes
 ```
 
-- The Worker checks the URL shape, hashes the [route token](glossary.md#route-token) and reads that hash's row in [D1](glossary.md#d1). No row returns 404, a [tombstone](glossary.md#tombstone) returns 410, a ban returns 429. Otherwise, it hands off to the [Durable Object](glossary.md#durable-object) named by the hash. These lookup refusals wake no Durable Object; stream and daily limits are checked inside the object.
+- The Worker checks the URL shape, hashes the [route token](glossary.md#route-token) and reads that hash's row in [D1](glossary.md#d1). No row returns 404 with `X-Culvert: unknown_token`, a [tombstone](glossary.md#tombstone) returns 410, a ban returns 429. Otherwise, it hands off to the [Durable Object](glossary.md#durable-object) named by the hash. These lookup refusals wake no Durable Object; stream and daily limits are checked inside the object.
 - The Durable Object holds the instance's socket, multiplexes [listener](glossary.md#listener) requests over it, and enforces that instance's limits. It uses SQLite storage and the Hibernation WebSocket API.
 - The [app](glossary.md#app) is the relay client of MinusPod or Audicle. It keeps the socket up, turns each relayed request into a call to the app's own feed routes, and streams the response back.
 - D1 is the registry for the admin API and the Worker's lookup for listener requests. It holds a second copy of each secret hash and tombstone.

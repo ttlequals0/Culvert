@@ -4,7 +4,7 @@ import re
 from enum import IntEnum, StrEnum
 from typing import Any
 
-CONTRACT_VERSION = "0.3.0"
+CONTRACT_VERSION = "0.4.0"
 # The operator routes have their own number. No MinusPod release calls them.
 ADMIN_CONTRACT_VERSION = "0.1.0"
 
@@ -52,6 +52,7 @@ class XCulvert(StrEnum):
     OFFLINE = "offline"
     TIMEOUT = "timeout"
     ORIGIN_ERROR = "origin_error"
+    UNKNOWN_TOKEN = "unknown_token"
 
 
 # Upgrade outcomes of GET /v1/connect, by status.
