@@ -21,7 +21,7 @@ def insecure_redirect(url: str, settings: Settings) -> failures.Answer | None:
 async def resolve(
     db: Database, token: str, now: float | None = None, settings: Settings | None = None
 ) -> str | failures.Answer:
-    """Return the token hash to hand off to, or the answer: 404 for no row, 410 for a tombstone.
+    """Return the token hash to hand off to, or the answer: 404 `unknown_token` for no row, 410 for a tombstone.
 
     The runtime kill switch comes first, so an unknown token learns nothing while it is on.
     """
@@ -30,7 +30,7 @@ async def resolve(
     if switched:
         return kill_switch_answer(settings or Settings())
     if row is None:
-        return failures.NOT_FOUND
+        return failures.UNKNOWN_TOKEN
     if row.tombstone:
         return failures.EXPIRED
     if row.banned:

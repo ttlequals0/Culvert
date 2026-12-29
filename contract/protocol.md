@@ -80,7 +80,7 @@ Relay to app, once, right after the upgrade. The limits in force.
 | `heartbeat` | object | no | Present when the relay responds to the text `ping`. `intervalSeconds` (integer): how often the app sends it. An app that does not know the field ignores it and never pings. |
 
 ```json
-{"type": "ready", "protocol": 1, "contract": "0.3.0", "maxStreams": 8, "windowBytes": 4194304, "chunkBytes": 262144, "idleExpiryDays": 90, "heartbeat": {"intervalSeconds": 20}}
+{"type": "ready", "protocol": 1, "contract": "0.4.0", "maxStreams": 8, "windowBytes": 4194304, "chunkBytes": 262144, "idleExpiryDays": 90, "heartbeat": {"intervalSeconds": 20}}
 ```
 
 ### `req`
@@ -235,7 +235,7 @@ The relay's own answers:
 
 | Case | Status | `X-Culvert` | Other |
 |---|---|---|---|
-| Token never registered | 404 | none | Answered by the Worker, no socket involved |
+| Token never registered | 404 | `unknown_token` | Answered by the Worker, no socket involved. A path that is not `/r/<64 hex>/<more>` also returns 404, without `X-Culvert` |
 | Token tombstoned | 410 | `expired` | Answered by the Worker |
 | Registered, socket down | 503 | `offline` | `Retry-After: 300` |
 | Banned, over a limit, or the kill switch on, which is checked first | 429 | `limited` | `Retry-After`: seconds to the next UTC midnight for a ban or a daily limit, 5 for `maxStreams`, a short fixed wait for the kill switch |

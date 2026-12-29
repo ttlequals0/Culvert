@@ -16,7 +16,8 @@ By symptom. `X-Culvert` is the response header the relay sets on its own respons
 | Status | `X-Culvert` | Cause | What to do |
 |---|---|---|---|
 | 400 | none | The serialized request exceeds 65536 bytes. | Shorten the path, query, or forwarded headers. |
-| 404 | none | The path is not `/r/<64 hex>/<more>`, or the token has no [D1](glossary.md#d1) row: never registered, or the row was lost. | For a lost row, wait for the instance's next connect or daily check. |
+| 404 | `unknown_token` | The token has no [D1](glossary.md#d1) row: never registered, or the row was lost. | For a lost row, wait for the instance's next connect or daily check. |
+| 404 | none | The path is not `/r/<64 hex>/<more>`, or the origin answered 404 and the relay passed it through. | Check the address. |
 | 405 | none | A method other than GET or HEAD. | None. |
 | 410 | `expired` | The address is tombstoned after idle expiry or an operator action. | The owner resets the address in MinusPod. |
 | 429 | `limited` | The instance is banned, over a daily limit, at its stream cap, or the [kill switch](glossary.md#kill-switch) is enabled. | Read `Retry-After`: 5 seconds is the stream cap, `KILL_SWITCH_RETRY_S` (900 by default) is the kill switch, otherwise, it is the time to the next UTC midnight. Check `GET /admin/v1/instances/<token-hash>`. |

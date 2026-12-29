@@ -2,7 +2,7 @@
 
 The wire protocol between MinusPod or Audicle and Culvert, and the HTTP routes Culvert serves.
 
-Current contract version: 0.3.0
+Current contract version: 0.4.0
 
 | Path | Holds |
 |---|---|
@@ -28,6 +28,6 @@ not supported.
 
 Audicle follows the same contract. Its client pins 0.1.0, and its vendored fixtures are from 0.3.0.
 
-A new optional field, or a frame the app sends only after the relay advertises it, is a minor change. The `ready` heartbeat of 0.3.0 is such a change.
+A new optional field, or a frame the app sends only after the relay advertises it, is a minor change. The `ready` heartbeat of 0.3.0 is such a change. The `unknown_token` value of `X-Culvert` on the 404 for a token that was never registered, added in 0.4.0, is also a minor change. The status keeps its meaning, so a client that ignores the header behaves as before.
 
 A documented status that clients already treat as retryable does not change the contract. The database-error 503 with `Retry-After` was covered by the existing connect and listener statuses, so it required no bump from the then-current 0.1.0. Changing the kill switch's `Retry-After` value also requires no bump. Input hardening that requires no new client behavior follows the same rule; see [protocol versioning](protocol.md#versioning).

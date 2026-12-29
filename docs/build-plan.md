@@ -24,7 +24,7 @@ The official relay is deployed (Worker 0.0.5 in production as of 2026-12-21), an
 | C-4.1 to C-4.6 | Done |
 | C-6.1 to C-6.12 | Done |
 | C-8.1 to C-8.4 | Written. The privacy claims are re-checked against the code before beta. |
-| M-0.1, M-0.2 | MinusPod vendors contract 0.1.0 fixtures from Culvert commit `764863d243b843c3331026626284f4c55fbb29ae`. They differ from the current 0.3.0 fixtures. The client intentionally accepts newer minor versions; optional heartbeat behavior has separate tests. |
+| M-0.1, M-0.2 | MinusPod vendors contract 0.1.0 fixtures from Culvert commit `764863d243b843c3331026626284f4c55fbb29ae`. They differ from the current 0.4.0 fixtures. The client intentionally accepts newer minor versions; optional heartbeat behavior has separate tests. |
 | M-7.8 to M-7.12 | Compile in MinusPod's macOS CI workflow and have been run by the maintainer. The integration is on MinusPod `main`; these checks were not rerun for this review. |
 | M-5.7, M-7.13, M-7.14 | Shipped in MinusPod 2.104.31 |
 | B-9.4 | Done: Culvert is included in MinusPod `main`, marked Beta. |

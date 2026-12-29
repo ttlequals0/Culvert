@@ -118,5 +118,5 @@ Terms the relay docs use, each linked to the docs that cover it.
 
 ## X
 
-**<a id="x-culvert"></a>X-Culvert** - The response header that marks a response as the relay's own: `secret_rejected`, `expired`, `protocol`, `limited`, `offline`, `timeout`, or `origin_error`. An origin's response passes through without it. [Troubleshooting](troubleshooting.md)
+**<a id="x-culvert"></a>X-Culvert** - The response header that marks a response as the relay's own: `secret_rejected`, `expired`, `protocol`, `limited`, `offline`, `timeout`, `origin_error`, or `unknown_token`. An origin's response passes through without it. [Troubleshooting](troubleshooting.md)
 

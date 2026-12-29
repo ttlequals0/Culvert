@@ -1,6 +1,6 @@
 {
   "name": "connect_expired",
-  "contract": "0.3.0",
+  "contract": "0.4.0",
   "description": "The token is tombstoned: 410 and expired.",
   "steps": [
     {

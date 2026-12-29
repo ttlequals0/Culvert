@@ -92,7 +92,7 @@ def test_touch_moves_the_last_connected_day_only() -> None:
     assert (row.registered_day, row.last_connected_day) == ("2026-12-01", "2026-12-05")
 
 
-def test_resolve_answers_404_410_or_the_token_hash() -> None:
+def test_resolve_answers_unknown_token_410_or_the_token_hash() -> None:
     async def run() -> tuple[object, object, object]:
         db = await database()
         unknown = await resolve(db, TOKEN)
@@ -103,7 +103,7 @@ def test_resolve_answers_404_410_or_the_token_hash() -> None:
         return unknown, known, gone
 
     unknown, known, gone = asyncio.run(run())
-    assert unknown == failures.NOT_FOUND
+    assert unknown == failures.UNKNOWN_TOKEN
     assert known == sha256_hex(TOKEN)
     assert gone == failures.EXPIRED
 

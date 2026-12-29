@@ -1,5 +1,5 @@
 {
-  "contract": "0.3.0",
+  "contract": "0.4.0",
   "fixtures": [
     {
       "name": "connect_first",
@@ -139,7 +139,7 @@
     {
       "name": "listener_unknown_token",
       "file": "listener_unknown_token.json",
-      "description": "A token with no registered hash: 404 from the Worker, no socket involved."
+      "description": "A token with no registered hash: 404 unknown_token from the Worker, no socket involved."
     },
     {
       "name": "listener_expired",
