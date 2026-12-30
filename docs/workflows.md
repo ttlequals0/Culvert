@@ -1,0 +1,66 @@
+# Workflows
+
+[< Docs index](README.md) | [Project README](../README.md)
+
+This page shows the main flows through the relay as diagrams. Each section links to the page that specifies the behavior.
+
+## Contents
+
+- [Overview](#overview)
+- [Register and connect](#register-and-connect)
+- [Listener request](#listener-request)
+- [Limits and endings](#limits-and-endings)
+- [Usage and alerts](#usage-and-alerts)
+
+## Overview
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/wf-overview-dark.svg">
+  <img alt="A podcast app requests a feed from the Worker, which hands the request to the Durable Object. The object sends it as a req frame down the WebSocket that the MinusPod instance opened and returns the instance's response." src="images/wf-overview-light.svg">
+</picture>
+
+The instance opens the only connection, outward, and the relay answers listeners over it. The Worker answers unknown, expired, and banned tokens without waking a Durable Object. See [request path](how-it-works.md#request-path).
+
+## Register and connect
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/wf-connect-dark.svg">
+  <img alt="An instance connect passes the scheme check, kill switch, header check, secret check, and limit check. Each stage can refuse with a status and an X-Culvert value before the relay accepts the socket with 101 and sends ready." src="images/wf-connect-light.svg">
+</picture>
+
+An unseen token registers on its first authenticated connect, and every later connect must present the same secret. The statuses and `X-Culvert` values are in [protocol.md](../contract/protocol.md#connect), and the registration rules are in [registration](how-it-works.md#registration).
+
+## Listener request
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/wf-listener-dark.svg">
+  <img alt="The Worker checks a listener request for path and token hash and hands it to the Durable Object, which sends it to the instance as a req frame. The instance answers with a res frame and body frames, and the response returns to the podcast app. The diagram lists the refusals each stage can give." src="images/wf-listener-light.svg">
+</picture>
+
+The Worker makes one D1 read and no write per request. The object assigns a stream, sends a `req` frame, and returns the response as the body frames drain. The frames are specified in [protocol.md](../contract/protocol.md#frames), the answers in [listener responses](../contract/protocol.md#listener-responses), and the flow-control rule in [streams and flow control](how-it-works.md#streams-and-flow-control).
+
+## Limits and endings
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/wf-endings-dark.svg">
+  <img alt="A table of eight ways a stream ends, with what the listener and the instance see for each: complete, listener gone, stalled, idle, lifetime cap, socket lost, over limit, and kill switch." src="images/wf-endings-light.svg">
+</picture>
+
+A stream ends when the response completes, when the listener leaves, or when a timer, a lost socket, a limit, or the kill switch stops it. The causes are listed in [troubleshooting](troubleshooting.md#close-codes-and-stream-cancels), and the settings in [limits](how-it-works.md#limits) and [environment variables](environment-variables.md).
+
+## Usage and alerts
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/wf-usage-dark.svg">
+  <img alt="Each Durable Object keeps usage counters and flushes them to D1 from its alarm. An hourly Worker cron sums the day's rows, compares them with the daily caps, and sends signed webhook notices." src="images/wf-usage-light.svg">
+</picture>
+
+Counters remain in the object until the alarm flushes them to D1. The hourly cron compares the day's totals with the caps and sends webhooks. See [the alarm](how-it-works.md#the-alarm) and [webhooks](operations.md#webhooks).
+
+## Regenerating
+
+```
+uv run python scripts/generate_workflow_diagrams.py
+```
+
+`scripts/generate_workflow_diagrams.py` writes a light and a dark SVG per diagram to `docs/images/`. A rerun with no change leaves the files byte-identical.

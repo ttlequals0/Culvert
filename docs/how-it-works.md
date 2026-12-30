@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-How a request reaches a MinusPod or Audicle [instance](glossary.md#instance), and how the relay registers, limits, bans, and expires instances. Reasons for the choices are in [design.md](design.md). Frame details are in [contract/protocol.md](../contract/protocol.md).
+How a request reaches a MinusPod or Audicle [instance](glossary.md#instance), and how the relay registers, limits, bans, and expires instances. Reasons for the choices are in [design.md](design.md). Frame details are in [contract/protocol.md](../contract/protocol.md). Diagrams of the main flows are in [workflows.md](workflows.md).
 
 ## Contents
 
