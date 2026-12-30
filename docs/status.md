@@ -92,7 +92,7 @@ The load runs were from one client machine on 2026-12-21. No run showed an `X-Cu
 
 For scale, one production day (2026-12-20, two instances, mostly testing) used 71 listener requests, 246,840,254 bytes, 505 active seconds, Durable Object requests of 116 of 100,000, and 4 D1 writes. From those active seconds, the relay estimated Durable Object duration at 63.1 GB-s of 13,000 (0.5%). Cloudflare's own duration figure for that day was 315.8 GB-s because at that time the object remained in memory after each request. That day also had 12 timeouts and 2 offline responses, mostly from testing against a sleeping instance before the heartbeat existed.
 
-On 2026-12-27, Cloudflare counted 3,349 Worker requests (3.3% of 100,000), 14,517 Durable Object requests (14.5% of 100,000), 168 D1 rows written (0.2% of 100,000), and Durable Object duration of 9,860 GB-s (76% of 13,000). The duration figure is from before the timer fix, when the object remained in memory after each request. Duration for a day after the fix has not yet been recorded.
+On 2026-12-27, Cloudflare counted 3,349 Worker requests (3.3% of 100,000), 14,517 Durable Object requests (14.5% of 100,000), 168 D1 rows written (0.2% of 100,000), and Durable Object duration of 9,860 GB-s (76% of 13,000). The duration figure is from before the timer fix, when the object remained in memory after each request. On 2026-12-29, the first full day after the fix, Cloudflare's analytics counted 3,735 Worker requests and 47,700 s of active Durable Object time, which is 5,963 GB-s at 128 MB (46% of 13,000). The same analytics counted 77,030 s (9,629 GB-s) on 2026-12-27. Duration on 2026-12-29 did not follow request volume. Thirteen hours each had 2,500 s or more of active time and together account for 44,677 s. Nine other hours, with 8,679 Durable Object requests, account for 536 s. The cause of the long hours has not been identified.
 
 ## Checked on the deployed relay
 
@@ -141,12 +141,12 @@ The script rejects a host other than `127.0.0.1`, `localhost` or `::1` without `
 
 - A run against the deployed relay uses the account's daily free caps, which other Workers share. State the expected consumption before running it.
 - Three test registrations were created by the 2026-12-21 runs and remain until idle expiry.
-- Pass criteria are listed in [design.md](design.md#decisions). Against them, the data so far is: a 100 MiB body relayed without the Worker being stopped for CPU, one wake request after 60 s idle took 106 ms, and one day of Durable Object duration after the timer fix has not yet been recorded (the other counts for 2026-12-27 are under [provisional limit defaults](#provisional-limit-defaults)).
+- Pass criteria are listed in [design.md](design.md#decisions). Against them, the data so far is: a 100 MiB body relayed without the Worker being stopped for CPU, one wake request after 60 s idle took 106 ms, and Durable Object duration on 2026-12-29, the first full day after the timer fix, was 5,963 GB-s, with 13 hours that each had 2,500 s or more of active time, the cause of which has not been identified (the other counts for 2026-12-27 are under [provisional limit defaults](#provisional-limit-defaults)).
 
 ## Open items
 
 - The deploy rollback has never run.
-- A slow listener and Durable Object duration for one day after the timer fix.
+- A slow listener, and the cause of the 13 hours with 2,500 s or more of Durable Object active time on 2026-12-29.
 - The remaining podcast apps (B-9.2): Overcast, Castro, and AntennaPod have not been tried, and Android links have not been tried on a device.
 - Default thresholds (B-9.3), which require a decision by the maintainer.
 - Runtime verification for the cross-repository audit (B-9.5). The [source review](audit-2026-12-21.md) is complete; its validation limits and remaining checks are recorded separately from deployed observations above.
