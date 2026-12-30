@@ -35,3 +35,7 @@ def test_default_retention() -> None:
     assert retention.idle_expiry_days == 90
     assert retention.usage_retention_days == 30
     assert retention.tombstone_retention_days is None
+
+
+def test_watch_threshold() -> None:
+    assert config.WATCH_MIN_BYTES == 1048576

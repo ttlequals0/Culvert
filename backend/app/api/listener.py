@@ -4,7 +4,7 @@ import time
 from collections.abc import Callable
 from urllib.parse import urlsplit
 
-from app.config import Settings
+from app.config import WATCH_MIN_BYTES, Settings
 from app.core import failures, instances
 from app.core.database import Database
 from app.core.identity import sha256_hex
@@ -14,6 +14,33 @@ from app.services.limits import kill_switch_answer, limited_answer
 # never records the public path. The real path and query travel in TARGET_HEADER.
 OBJECT_LISTEN_URL = "https://relay.internal/listen"
 TARGET_HEADER = "x-culvert-target"
+# The Worker asks the object under this fixed URL when a watched stream has ended.
+OBJECT_ENDED_URL = "https://relay.internal/ended"
+# Internal response header naming a watched stream. The Worker strips it; it never reaches a listener.
+STREAM_HEADER = "x-culvert-stream"
+# Carries a watched body's Content-Encoding, so the Worker reads the bytes as sent instead of decoding them.
+ENCODING_HEADER = "x-culvert-encoding"
+
+
+def mark_watched(headers: dict[str, str], identity: str) -> dict[str, str]:
+    """The headers of a watched response as the object sends them to the Worker."""
+    marked = {**headers, STREAM_HEADER: identity}
+    if encoding := marked.pop("content-encoding", ""):
+        marked[ENCODING_HEADER] = encoding
+    return marked
+
+
+def declared_length(value: str) -> int | None:
+    """The length a Content-Length value declares, or None when it is not plain ASCII digits."""
+    return int(value) if value.isascii() and value.isdigit() else None
+
+
+def is_watched(has_body: bool, content_length: str) -> bool:
+    """True for a body of unknown size or above WATCH_MIN_BYTES, which the Worker holds for the listener."""
+    if not has_body:
+        return False
+    size = declared_length(content_length)
+    return size is None or size > WATCH_MIN_BYTES
 
 
 def target_of(url: str) -> str:

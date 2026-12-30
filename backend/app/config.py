@@ -13,6 +13,9 @@ SLUG_HASH_HEX_LEN = 16
 KIB = 1024
 MIB = 1024 * KIB
 
+# A response with a body above this size, or of unknown size, is watched by the Worker (see app.api.listener).
+WATCH_MIN_BYTES = 1 * MIB
+
 
 @dataclass(frozen=True)
 class Limits:

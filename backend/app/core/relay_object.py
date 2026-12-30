@@ -380,11 +380,18 @@ class RelayCore:
         stream = self._streams.open(method)
         stream.opened_at = self._clock()
         stream.app_at = stream.opened_at
-        self._counters.request(now)
         self._counters.streams_changed(len(self._streams), now)
+        self._count_request(now)
+        return Opened(stream.id, [SendText(text)])
+
+    def count_watch_request(self) -> None:
+        """Count the second object request a watched stream costs."""
+        self._count_request(self._wall())
+
+    def _count_request(self, now: float) -> None:
+        self._counters.request(now)
         self._dirty = True
         self._note_traffic(now)
-        return Opened(stream.id, [SendText(text)])
 
     def _count_error(self, error_class: str, now: float) -> None:
         self._counters.count_error(error_class if error_class in ERROR_CLASSES else "other", now)

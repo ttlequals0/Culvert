@@ -14,10 +14,12 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from js import (  # type: ignore[import-not-found]
+    AbortController,
     AbortSignal,
     DataView,
     FixedLengthStream,
     Headers,
+    IdentityTransformStream,
     Object,
     TransformStream,
     Uint8Array,
@@ -43,13 +45,19 @@ from app.api.admin.app import app as admin_app
 from app.api.contract import contract_payload
 from app.api.health import health_payload
 from app.api.listener import (
+    ENCODING_HEADER,
+    OBJECT_ENDED_URL,
     OBJECT_LISTEN_URL,
+    STREAM_HEADER,
     TARGET_HEADER,
     client_accept_encoding,
     connect_refusal,
+    declared_length,
     forwarding_getter,
     handoff_for,
     insecure_redirect,
+    is_watched,
+    mark_watched,
     split_target,
     target_of,
 )
@@ -88,6 +96,7 @@ WEBHOOK_TIMEOUT_MS = 10_000
 # setTimeout fires at once for a delay past a signed 32-bit number of milliseconds.
 MAX_TIMER_MS = 2**31 - 1
 LISTEN_PATH = urlsplit(OBJECT_LISTEN_URL).path
+ENDED_PATH = urlsplit(OBJECT_ENDED_URL).path
 
 
 def start_timer(seconds: float, callback: Callable[[], None]) -> Callable[[], None]:
@@ -130,6 +139,19 @@ async def head_arrived(head: asyncio.Future[Any], timeout: float) -> bool:
     finally:
         clear()
     return head.done()
+
+
+_IGNORE: Any = None
+# Holds the waits on stream endings, so a task is not collected before it settles.
+_WAITS: set[asyncio.Future[Any]] = set()
+
+
+def ignore_rejection() -> Any:
+    """One shared JS callback that swallows a rejection, so no proxy is made per response."""
+    global _IGNORE
+    if _IGNORE is None:
+        _IGNORE = create_proxy(lambda _error: None)
+    return _IGNORE
 
 
 def load_settings(env: Any) -> Settings:
@@ -290,7 +312,57 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
         if isinstance(handoff, failures.Answer):
             log_event("listener", handoff.status, 0, error)
             return reply(handoff)
-        return await object_for(self.env, handoff).fetch(object_listen_request(request))
+        stub = object_for(self.env, handoff)
+        resp = await stub.fetch(object_listen_request(request))
+        js = resp.js_object
+        stream_id = js.headers.get(STREAM_HEADER)
+        if not stream_id:
+            return resp
+        return self.hold(stub, js, stream_id, request.js_object.signal)
+
+    def hold(self, stub: Any, resp: Any, stream_id: str, signal: Any) -> Any:
+        """Pipe a watched body to the listener from the Worker, so the object's request can end first."""
+        size = declared_length(resp.headers.get("content-length") or "")
+        # Not TransformStream: a pipe abort over it can leave the listener's end waiting for seconds.
+        second = FixedLengthStream.new(size) if size is not None else IdentityTransformStream.new()
+        controller = AbortController.new()
+        opts = to_js({"signal": controller.signal}, dict_converter=Object.fromEntries)
+        resp.body.pipeTo(second.writable, opts).catch(ignore_rejection())
+        task = asyncio.ensure_future(self.abort_on_failed_end(stub, stream_id, signal, controller))
+        _WAITS.add(task)
+        proxy = create_proxy(task)
+
+        def settled(_task: Any) -> None:
+            _WAITS.discard(task)
+            proxy.destroy()
+
+        task.add_done_callback(settled)
+        self.ctx.waitUntil(proxy)
+        headers = Headers.new(resp.headers)
+        headers.delete(STREAM_HEADER)
+        init: dict[str, Any] = {"status": int(resp.status), "headers": headers}
+        if encoding := headers.get(ENCODING_HEADER):
+            headers.delete(ENCODING_HEADER)
+            headers.set("content-encoding", encoding)
+            init["encodeBody"] = "manual"  # the bytes are already encoded
+        return Response(
+            JsResponse.new(second.readable, to_js(init, dict_converter=Object.fromEntries))
+        )
+
+    async def abort_on_failed_end(
+        self, stub: Any, stream_id: str, signal: Any, controller: Any
+    ) -> None:
+        """Wait for the object to say how the stream ended, and cut the body when it failed."""
+        init = {"method": "POST", "headers": {STREAM_HEADER: stream_id}, "signal": signal}
+        try:
+            answer = await stub.fetch(
+                JsRequest.new(OBJECT_ENDED_URL, to_js(init, dict_converter=Object.fromEntries))
+            )
+            reason = str(await answer.text())
+            if reason:
+                controller.abort(JsError.new(reason))
+        except Exception:
+            return  # the listener left, so there is no body left to cut
 
     async def admin(self, request: Any, settings: Settings) -> Any:
         """Answer an admin request. The token is checked before the admin app is called."""
@@ -381,6 +453,8 @@ class Relay(DurableObject):  # type: ignore[misc]
 
     async def handle(self, request: Any) -> Any:
         url_path = urlsplit(request.url).path
+        if url_path == ENDED_PATH:
+            return await self.ended(request)
         if url_path == LISTEN_PATH:
             path, query = split_target(request.headers.get(TARGET_HEADER) or "")
             route = classify(request.method, path)
@@ -396,6 +470,14 @@ class Relay(DurableObject):  # type: ignore[misc]
             await self.arm()
             return Response(None, status=204)
         return reply(failures.NOT_FOUND)
+
+    async def ended(self, request: Any) -> Any:
+        """Answer when a watched stream ends: empty for a normal end, else the error class."""
+        identity = request.headers.get(STREAM_HEADER) or ""
+        waiter = self.pending.waiter(identity)
+        if waiter is not None:
+            return Response(await waiter)
+        return Response(self.pending.take_outcome(identity))  # a stream that already ended
 
     def current_socket(self) -> Any:
         for ws in self.ctx.getWebSockets():
@@ -542,7 +624,11 @@ class Relay(DurableObject):  # type: ignore[misc]
                 case CloseCurrent(code, reason):
                     origin.close(int(code), reason)
                 case Head(_, status, headers, body) if item is not None:
-                    outcome = (status, headers, self.open_body(item, headers, body))
+                    stream = self.open_body(item, headers, body)
+                    if is_watched(body, headers.get("content-length", "")):
+                        headers = mark_watched(headers, self.pending.watch(item))
+                        self.core.count_watch_request()
+                    outcome = (status, headers, stream)
                     self.pending.resolve_head(item, outcome)
                 case Fail(_, answer) if item is not None:
                     self.pending.resolve_head(item, answer)
@@ -570,7 +656,7 @@ class Relay(DurableObject):  # type: ignore[misc]
 
     async def finish(self, item: Pending, error: str | None) -> None:
         """Close the body stream, or abort it with the error class as the only reason."""
-        writer = self.pending.drop(item)
+        writer = self.pending.drop(item, error or "")
         if writer is None:
             return
         try:

@@ -167,6 +167,17 @@ async def check_relay(port: int, stand_in: StandIn, audio: bytes) -> dict[str, f
     expect("audio sha256", hashlib.sha256(body).hexdigest(), sha)
     expect("audio headers", headers.get("content-length"), str(len(audio)))
 
+    # A watched body is piped by the Worker: the gzip bytes and the length must pass through as sent.
+    packed = gzip.compress(audio[: 2 * MIB], mtime=0)
+    status, headers, body = await request(
+        port, "GET", listener("/encoded-large"), {"accept-encoding": "gzip"}
+    )
+    expect("watched gzip status", (status, headers.get("content-encoding")), (200, "gzip"))
+    expect("watched gzip length", headers.get("content-length"), str(len(packed)))
+    expect("watched gzip bytes", body == packed, True)
+    if "x-culvert-stream" in headers:
+        raise Failed("the internal stream header reached the listener")
+
     status, headers, body = await request(port, "HEAD", listener("/audio"))
     expect("HEAD", (status, body, headers.get("content-length")), (200, b"", str(len(audio))))
     expect("HEAD req", stand_in.requests[-1]["method"], "HEAD")
@@ -451,6 +462,37 @@ async def check_stalled_listeners(port: int, stand_in: StandIn) -> float:
     return elapsed
 
 
+async def check_stalled_large_body(port: int, stand_in: StandIn) -> None:
+    """A listener that stops reading a large sized body: the stream is cancelled and the body cut."""
+    stalled = await open_listener(port, listener("/large"))
+    expect("large body status", stalled.status, 200)
+    expect("large body length", stalled.headers.get("content-length"), str(32 * MIB))
+    sid = stand_in.requests[-1]["id"]
+
+    async def cancelled() -> bool:
+        return sid in stand_in.cancelled
+
+    await eventually("cancel for the stalled large body", cancelled, 4 * STALL_TIMEOUT_S + 10)
+    status, _, body = await request(port, "GET", listener("/feed"))
+    expect("request while the large body is stalled", (status, body), (200, b"<rss></rss>"))
+    received = await stalled.read_to_end(10.0)
+    if len(received) >= 32 * MIB:
+        raise Failed("a stalled large body was delivered in full instead of being cut")
+    stalled.close()
+
+
+async def check_failed_unsized_body(port: int, stand_in: StandIn) -> None:
+    """An unsized body that fails right after its head is never delivered as a clean complete body."""
+    failing = await open_listener(port, listener("/fails"))
+    expect("failing body status", failing.status, 200)
+    received = await failing.read_to_end(10.0)
+    if received.endswith(b"0\r\n\r\n"):
+        raise Failed("a body that failed after its head ended cleanly")
+    failing.close()
+    status, _, body = await request(port, "GET", listener("/feed"))
+    expect("request after the failed body", (status, body), (200, b"<rss></rss>"))
+
+
 async def rotate_on(stand_in: StandIn, secret: str) -> dict[str, Any]:
     await stand_in.ws.send(json.dumps({"type": "rotate", "secret": secret}))
     return await asyncio.wait_for(stand_in.control.get(), 20)
@@ -576,6 +618,8 @@ async def run_checks(port: int, state: Path, size_mib: int) -> dict[str, float]:
         measured["stall_s"] = await step(
             "stalled listeners", check_stalled_listeners(port, stand_in)
         )
+        await step("stalled large body", check_stalled_large_body(port, stand_in))
+        await step("failed unsized body", check_failed_unsized_body(port, stand_in))
         await step("cancel", check_cancel(port, stand_in))
         reconnect = check_reconnect_during_stream(port, stand_in, audio)
         stand_in, serving = await step("reconnect during stream", reconnect)

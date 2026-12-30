@@ -124,7 +124,7 @@ A [stream](glossary.md#stream) is one listener request. The Durable Object reads
   | `idle` | The app sent nothing for `STALL_TIMEOUT_S` with nothing waiting for the listener, including a bodyless response never ended |
   | `lifetime` | The stream is older than `STREAM_MAX_SECONDS`, however fast it drains |
 
-  The timer runs in the request's context: the open response keeps the object in memory, and ending the stream cancels the timer. The alarm does not run it.
+  The timer runs in the request's context: the open response keeps the object in memory until the stream ends, and ending the stream cancels the timer. The alarm does not run it. For a body of unknown length or above 1 MiB, the Worker holds the listener's connection, and a stream that ends abnormally also closes the object's request. A listener that stops reading therefore does not keep the object in memory.
 - A socket that sends a text frame over `TEXT_FRAME_BYTES`, or more than `WASTED_FRAMES_PER_HOUR` [wasted frames](glossary.md#wasted-frame) in an hour, is closed with 4003.
 
 ## Limits

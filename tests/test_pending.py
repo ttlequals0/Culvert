@@ -2,7 +2,7 @@ import asyncio
 from typing import Any
 
 from app.core import failures
-from app.core.pending import PendingTable
+from app.core.pending import ENDED_MEMORY, PendingTable
 
 
 def new_head() -> asyncio.Future[Any]:
@@ -43,3 +43,30 @@ def test_drop_runs_release_once_and_hands_back_the_writer() -> None:
     assert table.drop(item) == "writer"
     assert table.drop(item) is None
     assert released == [1] and table.get(1, 1) is None
+
+
+def test_failed_endings_are_remembered_once_and_the_oldest_is_evicted() -> None:
+    async def scenario() -> None:
+        table = PendingTable()
+        loop = asyncio.get_running_loop()
+        ids = []
+        for n in range(ENDED_MEMORY + 1):
+            item = table.add(1, n, loop.create_future())
+            ids.append(table.watch(item))
+            table.drop(item, "stalled")
+        assert table.take_outcome(ids[0]) == ""  # evicted
+        assert table.take_outcome(ids[1]) == "stalled"
+        assert table.take_outcome(ids[1]) == ""  # answered once
+
+    asyncio.run(scenario())
+
+
+def test_a_normal_ending_is_not_remembered() -> None:
+    async def scenario() -> None:
+        table = PendingTable()
+        item = table.add(1, 1, asyncio.get_running_loop().create_future())
+        identity = table.watch(item)
+        table.drop(item)
+        assert table.take_outcome(identity) == ""
+
+    asyncio.run(scenario())
