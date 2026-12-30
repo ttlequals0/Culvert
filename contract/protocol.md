@@ -25,7 +25,7 @@ Outcomes of the upgrade:
 | 401 | `secret_rejected` | The secret does not match the registered hash. |
 | 410 | `expired` | The token is tombstoned and cannot register while that tombstone remains. |
 | 426 | `protocol` | The relay does not support the protocol number. |
-| 429 | `limited` | The instance is banned or over a limit, registration from its network is rate limited, or the operator's kill switch is on. The switch is checked first, so it also answers a connect that would have been refused for another reason. `Retry-After` is the seconds to the next UTC midnight for a ban, a daily limit, or the registration limit, and a short fixed wait while the kill switch is on. |
+| 429 | `limited` | The instance is banned or over a limit, registration from its network is rate limited, or the operator's kill switch is on. The switch is checked before the token and the secret, so it also answers a connect that would have been refused for either. If only the runtime flag is enabled, a connect with missing or malformed headers receives 400 instead. `Retry-After` is the seconds to the next UTC midnight for a ban, a daily limit, or the registration limit, and a short fixed wait while the kill switch is on. |
 | 5xx | none | The relay cannot serve the connect: an unexpected failure (500, no body), a database error, or a relay that is not set up to register instances. A 503 includes `Retry-After`. The app retries with backoff. |
 
 An unseen token registers on its first authenticated connect (trust on first use): the relay stores the hash of the secret and returns 101. A later connect for the same token must present the same secret. One socket per token: a new authenticated connect closes the previous socket with 4001.
