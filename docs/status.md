@@ -43,6 +43,7 @@ MinusPod vendors contract 0.1.0 fixtures from Culvert commit `764863d243b843c333
 - The stream cap, window enforcement, slow and stalled listeners, `cancel`, reconnect during a stream, rotation, malformed frames, a takeover, limits, bans, expiry, self-heal, the signed webhook, an unconfigured production relay, and the kill switch.
 - Keepalive: after 15 seconds idle, control-frame pings were answered in about 1 ms, and neither the constructor nor `webSocketMessage` ran, while an ordinary frame woke the object. A Worker stopped mid-stream gave the client close code 1006 and no close frame.
 - Alarms: a Python Durable Object's `alarm` handler runs, `setAlarm` uses milliseconds since the epoch, and an alarm set seconds ahead fires on time. The hourly handler runs under `pywrangler dev --test-scheduled`. The stall watcher's timer fires while a slow listener's response is open.
+- A listener that stops reading a large body no longer keeps the object in memory after the stall timer fires. This was checked locally under `pywrangler dev`: with the client holding its socket open, the object's constructor ran again on a request made 12 seconds after the stall. Before the change, it did not run until the client closed. This has not been measured on a deployed relay.
 - Runtime quirks: `stub.fetch(url, init)` raises `TypeError` in Python, so the refresh push uses `stub.fetch(Request)`, and a plain `def` route on the FastAPI ASGI adapter fails with "can't start new thread", so every admin route is `async def`.
 - The 503 for a D1 error ran in the smoke test (with `instances` renamed away) and in the tests. The network ban of an instance ran in the smoke test, and its 409 only in the tests.
 
@@ -57,7 +58,7 @@ MinusPod vendors contract 0.1.0 fixtures from Culvert commit `764863d243b843c333
 - That the text `ping` auto-response timestamp survives an object eviction. Hibernation is covered under [checked on the deployed relay](#checked-on-the-deployed-relay); eviction has not been checked.
 - How long the edge keeps a silent WebSocket open, and that the app's control-frame ping keeps a hibernated object hibernated.
 - In-flight streams at a redeploy: that the deployed relay ends them without a close code and that the app reconnects.
-- Whether the Durable Object stays in memory for the whole of a slow listener's response, so the stall timer fires.
+- Whether the object leaves memory on the deployed relay when a stalled listener keeps its connection open, and what Cloudflare bills for the connection that the Worker holds.
 - Alarm retry after a failure on a deployed object.
 - That the deploy job's rollback works. It has never run.
 - On macOS, that the bundled Python trusts the relay's certificate.
@@ -146,7 +147,7 @@ The script rejects a host other than `127.0.0.1`, `localhost` or `::1` without `
 ## Open items
 
 - The deploy rollback has never run.
-- A slow listener, and the cause of the 13 hours with 2,500 s or more of Durable Object active time on 2026-12-29.
+- Billed Durable Object duration after the 0.0.9 deployment has not been measured. The 13 hours with 2,500 s or more of active time on 2026-12-29 match a listener that stopped reading a large body and kept its connection open. 0.0.9 fixes that case locally. Whether it removes those hours on the deployed relay is not yet known.
 - The remaining podcast apps (B-9.2): Overcast, Castro, and AntennaPod have not been tried, and Android links have not been tried on a device.
 - Default thresholds (B-9.3), which require a decision by the maintainer.
 - Runtime verification for the cross-repository audit (B-9.5). The [source review](audit-2026-12-21.md) is complete; its validation limits and remaining checks are recorded separately from deployed observations above.

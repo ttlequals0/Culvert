@@ -32,6 +32,7 @@ As understood from Cloudflare's published limits. Verify them against the curren
 | Cron triggers | 5 per account. Culvert uses one. |
 
 - A connected, idle instance costs nothing when [hibernated](glossary.md#hibernation).
+- A response with a body above 1 MiB, or of unknown length, costs two Durable Object requests instead of one.
 - Workers do not limit response body size, but Culvert's daily byte limit and stream lifetime still apply. The 100 MB limit applies to request bodies only. A WebSocket message may be up to 32 MiB, and frames here are 256 KiB.
 - Moving to a paid plan requires no code or URL change ([configuration.md](configuration.md#moving-to-a-paid-plan)).
 - Cloudflare enforces its terms per account, and its large-file exemption is written around content hosted on Cloudflare, so passing audio through a Worker from an outside origin is not clearly covered ([design.md](design.md#access-and-hosting)).

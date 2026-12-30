@@ -43,6 +43,16 @@ It serves only what a podcast app fetches, over GET and HEAD. It gives no access
 | Relay location | No location hint and no jurisdiction. The object is created near the first connection ([how it works](how-it-works.md#relay-location)). An `eu` jurisdiction is possible if users ask for data residency. | Cloudflare's default puts the object near the user's server, with nothing to maintain. |
 | Strict [contract version](glossary.md#contract-version) | Same major, relay minor equal or newer | Easier to predict than a lenient rule, and the one AdSieve uses. |
 
+### Slow listeners and large bodies
+
+Decision: The Worker holds a slow listener's connection for large and unknown-length bodies.
+
+Why: The Durable Object cannot hibernate when a request to it is open. A listener that stops reading keeps the object's response body open, and the object cannot close the body from its side. A Worker has no duration billing, so the Worker holds the listener's connection, and the object's request ends as soon as the relay's accounting says the stream is over.
+
+How: A response is watched if it has a body and either no numeric `Content-Length` or one above `WATCH_MIN_BYTES` (1 MiB). For a watched response, the object adds an internal header that contains an opaque random identity. The Worker removes that header and pipes the object's body into a second stream. If the length is known, that stream is a fixed-length stream, so `Content-Length` is preserved. The Worker also sends one more request to the object at a fixed internal address with the identity in a header. The object answers that request when the stream ends. An empty answer means a normal end. Any other answer is the error class (`stalled`, `idle`, `lifetime`, `socket_closed`, or `listener_gone`), and the Worker aborts the pipe with that class as the reason. The object answers immediately for an identity that it does not know or that has already ended. The identity is not derived from the path, the token, or any listener value, and it is never logged.
+
+Cost: A watched stream costs one extra Durable Object request. HEAD, 304, bodiless, and small sized responses are unchanged. The object sends the `Content-Encoding` of a compressed body to the Worker in an internal header so that the runtime does not decode the body. The Worker restores the header on the response to the listener.
+
 Reference point for the Python choice: AdSieve's FastAPI Worker measures 10 to 159 ms of CPU per request against the free plan's 10 ms figure (AdSieve changelog, 0.7.1), and the free plan already tolerates it. Culvert's cost per frame is unknown until the load test.
 
 Before the load test, the plan is to measure wake latency. It passes when a full episode relays without the Worker being stopped for CPU, the first request after idle is fast enough that podcast apps do not time out, and a day of realistic use by one instance is a small share of the daily caps.
