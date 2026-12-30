@@ -481,6 +481,18 @@ async def check_stalled_large_body(port: int, stand_in: StandIn) -> None:
     stalled.close()
 
 
+async def check_failed_unsized_body(port: int, stand_in: StandIn) -> None:
+    """An unsized body that fails right after its head is never delivered as a clean complete body."""
+    failing = await open_listener(port, listener("/fails"))
+    expect("failing body status", failing.status, 200)
+    received = await failing.read_to_end(10.0)
+    if received.endswith(b"0\r\n\r\n"):
+        raise Failed("a body that failed after its head ended cleanly")
+    failing.close()
+    status, _, body = await request(port, "GET", listener("/feed"))
+    expect("request after the failed body", (status, body), (200, b"<rss></rss>"))
+
+
 async def rotate_on(stand_in: StandIn, secret: str) -> dict[str, Any]:
     await stand_in.ws.send(json.dumps({"type": "rotate", "secret": secret}))
     return await asyncio.wait_for(stand_in.control.get(), 20)
@@ -607,6 +619,7 @@ async def run_checks(port: int, state: Path, size_mib: int) -> dict[str, float]:
             "stalled listeners", check_stalled_listeners(port, stand_in)
         )
         await step("stalled large body", check_stalled_large_body(port, stand_in))
+        await step("failed unsized body", check_failed_unsized_body(port, stand_in))
         await step("cancel", check_cancel(port, stand_in))
         reconnect = check_reconnect_during_stream(port, stand_in, audio)
         stand_in, serving = await step("reconnect during stream", reconnect)

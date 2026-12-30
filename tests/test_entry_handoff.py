@@ -66,6 +66,17 @@ class FakeError:
         return cls(message)
 
 
+class FakeProxy:
+    def __init__(self, target: Any) -> None:
+        self.target = target
+
+    def __call__(self, *args: Any) -> Any:
+        return self.target(*args)
+
+    def destroy(self) -> None:
+        return None
+
+
 class FakeController:
     def __init__(self) -> None:
         self.signal = "pipe-signal"
@@ -129,7 +140,7 @@ def runtime_modules() -> dict[str, types.ModuleType]:
     js.Request = FakeJsRequest  # type: ignore[attr-defined]
     js.Error = FakeError  # type: ignore[attr-defined]
     ffi = types.ModuleType("pyodide.ffi")
-    ffi.create_proxy = lambda fn: fn  # type: ignore[attr-defined]
+    ffi.create_proxy = FakeProxy  # type: ignore[attr-defined]
     ffi.to_js = lambda value, **_: value  # type: ignore[attr-defined]
     workers = types.ModuleType("workers")
     workers.DurableObject = Base  # type: ignore[attr-defined]
@@ -403,7 +414,9 @@ def held(entry: Any, headers: dict[str, str]) -> tuple[Any, Body, EndedStub, Any
     resp = ObjectResponse({STREAM_HEADER: "abcd", **headers}, body)
 
     async def build() -> Any:
-        return entry.Default().hold(stub, resp.js_object, "abcd", "listener-signal")
+        worker = entry.Default()
+        worker.ctx = types.SimpleNamespace(waitUntil=lambda _task: None)
+        return worker.hold(stub, resp.js_object, "abcd", "listener-signal")
 
     return asyncio.run(build()), body, stub, resp
 
@@ -531,3 +544,46 @@ def test_a_watched_response_hides_its_content_encoding_from_the_runtime() -> Non
 )
 def test_declared_length_accepts_only_plain_digits(value: str, length: int | None) -> None:
     assert declared_length(value) == length
+
+
+def watched_relay(entry: Any) -> Any:
+    relay = entry.Relay.__new__(entry.Relay)
+    relay.pending = PendingTable()
+    return relay
+
+
+def ended_after(entry: Any, error: str | None) -> tuple[str, str]:
+    """What a stream-ended request hears when it arrives after the stream already ended."""
+
+    async def scenario() -> tuple[str, str]:
+        relay = watched_relay(entry)
+        item = relay.pending.add(1, 7, asyncio.get_running_loop().create_future())
+        item.writer = Writer()
+        identity = relay.pending.watch(item)
+        await relay.finish(item, error)
+        request = ObjectRequest(OBJECT_ENDED_URL, {STREAM_HEADER: identity}, "POST")
+        first = await relay.handle(request)
+        return first.body, (await relay.handle(request)).body
+
+    return asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("error", ["origin_error", "socket_closed", "stalled"])
+def test_a_late_ended_request_hears_the_real_failed_ending_once(entry: Any, error: str) -> None:
+    assert ended_after(entry, error) == (error, "")
+
+
+def test_a_late_ended_request_for_a_normal_ending_hears_nothing(entry: Any) -> None:
+    assert ended_after(entry, None) == ("", "")
+
+
+def test_a_wait_task_is_kept_alive_and_registered_with_the_runtime(entry: Any) -> None:
+    waits: list[Any] = []
+
+    async def scenario() -> int:
+        worker = entry.Default()
+        worker.ctx = types.SimpleNamespace(waitUntil=waits.append)
+        worker.hold(EndedStub(), ObjectResponse({STREAM_HEADER: "a"}, Body()).js_object, "a", "s")
+        return len(entry._WAITS)
+
+    assert asyncio.run(scenario()) == 1 and len(waits) == 1

@@ -371,6 +371,11 @@ class StandIn:
             res = {"content-type": "audio/mpeg", "content-length": str(len(body))}
             await self.send_res(sid, 200, {**res, "content-encoding": "gzip"})
             await self.send_body(sid, body)
+        elif path == "/fails":
+            await self.send_res(sid, 200, {"content-type": "audio/mpeg"})
+            self.unacked[sid] = 0
+            await self.send_piece(sid, audio[:1024])
+            await self.ws.send(json.dumps({"type": "err", "code": "origin_error", "id": sid}))
         elif path == "/large":
             body = self.large = (
                 self.large or (audio * (32 * MIB // max(len(audio), 1) + 1))[: 32 * MIB]

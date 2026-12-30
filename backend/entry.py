@@ -142,6 +142,8 @@ async def head_arrived(head: asyncio.Future[Any], timeout: float) -> bool:
 
 
 _IGNORE: Any = None
+# Holds the waits on stream endings, so a task is not collected before it settles.
+_WAITS: set[asyncio.Future[Any]] = set()
 
 
 def ignore_rejection() -> Any:
@@ -326,7 +328,16 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
         controller = AbortController.new()
         opts = to_js({"signal": controller.signal}, dict_converter=Object.fromEntries)
         resp.body.pipeTo(second.writable, opts).catch(ignore_rejection())
-        asyncio.ensure_future(self.abort_on_failed_end(stub, stream_id, signal, controller))
+        task = asyncio.ensure_future(self.abort_on_failed_end(stub, stream_id, signal, controller))
+        _WAITS.add(task)
+        proxy = create_proxy(task)
+
+        def settled(_task: Any) -> None:
+            _WAITS.discard(task)
+            proxy.destroy()
+
+        task.add_done_callback(settled)
+        self.ctx.waitUntil(proxy)
         headers = Headers.new(resp.headers)
         headers.delete(STREAM_HEADER)
         init: dict[str, Any] = {"status": int(resp.status), "headers": headers}
@@ -348,10 +359,10 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
                 JsRequest.new(OBJECT_ENDED_URL, to_js(init, dict_converter=Object.fromEntries))
             )
             reason = str(await answer.text())
+            if reason:
+                controller.abort(JsError.new(reason))
         except Exception:
             return  # the listener left, so there is no body left to cut
-        if reason:
-            controller.abort(JsError.new(reason))
 
     async def admin(self, request: Any, settings: Settings) -> Any:
         """Answer an admin request. The token is checked before the admin app is called."""
@@ -462,8 +473,11 @@ class Relay(DurableObject):  # type: ignore[misc]
 
     async def ended(self, request: Any) -> Any:
         """Answer when a watched stream ends: empty for a normal end, else the error class."""
-        waiter = self.pending.waiter(request.headers.get(STREAM_HEADER) or "")
-        return Response("" if waiter is None else await waiter)
+        identity = request.headers.get(STREAM_HEADER) or ""
+        waiter = self.pending.waiter(identity)
+        if waiter is not None:
+            return Response(await waiter)
+        return Response(self.pending.take_outcome(identity))  # a stream that already ended
 
     def current_socket(self) -> Any:
         for ws in self.ctx.getWebSockets():

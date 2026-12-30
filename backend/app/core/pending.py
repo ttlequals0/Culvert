@@ -6,6 +6,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+# How many failed endings of watched streams are kept for a late stream-ended request.
+ENDED_MEMORY = 256
+
 
 @dataclass(eq=False)
 class Pending:
@@ -19,6 +22,7 @@ class Pending:
     watch: asyncio.Task[Any] | None = None
     watch_id: str | None = None
     ended: asyncio.Future[str] | None = None
+    waited: bool = False
 
     @property
     def key(self) -> tuple[int, int]:
@@ -31,6 +35,7 @@ class PendingTable:
     def __init__(self) -> None:
         self._items: dict[tuple[int, int], Pending] = {}
         self._watched: dict[str, Pending] = {}
+        self._failed: dict[str, str] = {}
 
     def add(self, epoch: int, stream_id: int, head: asyncio.Future[Any]) -> Pending:
         item = Pending(epoch, stream_id, head)
@@ -61,7 +66,14 @@ class PendingTable:
     def waiter(self, watch_id: str) -> asyncio.Future[str] | None:
         """The future that resolves with the ending of a live watched stream, else None."""
         item = self._watched.get(watch_id)
-        return item.ended if item is not None else None
+        if item is None:
+            return None
+        item.waited = True
+        return item.ended
+
+    def take_outcome(self, watch_id: str) -> str:
+        """The remembered failed ending of a watched stream, once; empty when normal or unknown."""
+        return self._failed.pop(watch_id, "")
 
     def drop(self, item: Pending, outcome: str = "") -> Any:
         """Remove `item` if it is still the entry, answer its ended waiter with `outcome`, stop its watcher, run its release and return its writer."""
@@ -72,6 +84,10 @@ class PendingTable:
             del self._watched[item.watch_id]
             if item.ended is not None and not item.ended.done():
                 item.ended.set_result(outcome)
+            if outcome and not item.waited:
+                self._failed[item.watch_id] = outcome
+                while len(self._failed) > ENDED_MEMORY:
+                    del self._failed[next(iter(self._failed))]
         release, item.release = item.release, None
         if release is not None:
             release()
