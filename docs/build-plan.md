@@ -4,7 +4,7 @@
 
 The order of work for both repositories: Culvert (the relay) and MinusPod (the app). The decisions are recorded in [design.md](design.md), and the current state is described in [status.md](status.md).
 
-Task IDs: `C-` is work in the Culvert repo, `M-` is work in the MinusPod repo.
+Task IDs: `C-` is work in the Culvert repo; `M-` is work in the MinusPod repo.
 
 This plan records the original phases. The `deploy` job runs only on `main` when enabled; a failed or disabled deploy can leave production behind. MinusPod includes Culvert in Beta on local `main` (2.105.1). This integration review uses the 2.105.2 checkout.
 

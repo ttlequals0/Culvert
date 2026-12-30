@@ -54,11 +54,11 @@ The page at `/add` is the same for everyone and is not tied to a server. The fee
 
 ## Logs
 
-The Worker configuration disables Cloudflare's per-request invocation logs and traces, and a test pins that setting in `wrangler.toml`. Its own log lines contain an hour-rounded timestamp, the type of route, the status, the byte count, and an error class. They never contain a path, a query string, a token, a token hash, a listener IP address, a user agent or a range.
+The Worker configuration disables Cloudflare's per-request invocation logs and traces, and a test pins that setting in `wrangler.toml`. Its own log lines contain an hour-rounded timestamp, the type of route, the status, the byte count, and an error class. They never contain a path, a query string, a token, a token hash, a listener IP address, a user agent, or a range.
 
 Cloudflare stores the method and URL of a request alongside each line that is logged while that request is handled, and no setting removes the path. To keep a listener's path out of that record, the Worker calls the instance's Durable Object at a fixed internal address and passes the path in a header, which Cloudflare does not store. For a large response, the Worker sends a second request that asks how the stream ended. That request goes to another fixed internal address and contains only a random identifier created for that response. The `redact_query_string` setting removes the query string. A request that the Worker rejects before it reaches the object is still stored with its path, for example a request for an unknown or banned address. The operator can view that record until the log expires. In the records checked on the official relay, Cloudflare had replaced the address token in the path with a placeholder.
 
-Cloudflare retains its own analytics for the zone, which the project does not control. On the free plan that includes a sample of requests from up to the last 31 days. A sampled request can show the listener's IP address, the user agent, and the path, which contains the address token and a slug hash. Cloudflare's documentation does not say whether the query string, which contains the feed key, is included, so treat it as visible there.
+Cloudflare retains its own analytics for the zone, which the project does not control. On the free plan, that includes a sample of requests from up to the last 31 days. A sampled request can show the listener's IP address, the user agent, and the path, which contains the address token and a slug hash. Cloudflare's documentation does not say whether the query string, which contains the feed key, is included, so treat it as visible there.
 
 ## Retention
 

@@ -52,7 +52,7 @@ curl -s -X PUT https://relay.example.com/admin/v1/instances/<token-hash>/limits 
 curl -s -H "Authorization: Bearer $ADMIN_TOKEN" https://relay.example.com/admin/v1/instances/<token-hash>
 ```
 
-`notified` in the response is true when the instance's object received the change. If not, the D1 change holds, and the object adopts it at its next connect or daily check. The instance route returns the days registered and last connected, `expired`, `banned`, the overrides, the effective limits and today's usage.
+`notified` in the response is true when the instance's object received the change. If not, the D1 change holds, and the object adopts it at its next connect or daily check. The instance route returns the days registered and last connected, `expired`, `banned`, the overrides, the effective limits, and today's usage.
 
 ## Kill switch
 
@@ -89,7 +89,7 @@ A ban stops one instance or network. Listeners and connects receive 429 `limited
 Cautions:
 
 - A reason is free text up to 200 characters. It cannot contain `://` or a run of 32 or more hex characters, so never paste a URL or hash into it. Write `takedown, issue 12`.
-- Ban from a pasted feed address, not by copying the token. The route stores only the token hash and never stores or logs the address, path or key.
+- Ban from a pasted feed address, not by copying the token. The route stores only the token hash and never stores or logs the address, path, or key.
 - The takedown issue is public. The form tells reporters to remove `?key=` and everything after it.
 - Bans have no expiry and survive the instance's expiry. A banned instance or listener receives `Retry-After` set to the seconds to the next UTC midnight, so it retries once a day.
 
@@ -207,7 +207,7 @@ Caution: rotating `IP_HASH_SECRET` is destructive. Do it only if the old value l
 | Field | Value |
 |---|---|
 | `ts` | The UTC time rounded down to the hour |
-| `route` | `worker`, `listener`, `connect`, `admin`, `add`, `alarm`, `scheduled`, `socket` or `object` |
+| `route` | `worker`, `listener`, `connect`, `admin`, `add`, `alarm`, `scheduled`, `socket`, or `object` |
 | `status` | An HTTP status, or 200 or 500 for an alarm |
 | `bytes` | Bytes relayed, 0 where none apply |
 | `error` | The `X-Culvert` value, an error class, or an exception type name. Empty when none. A database error logs only the exception type name. |

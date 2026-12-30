@@ -12,7 +12,7 @@
 
 - The relay operator and Cloudflare can see relayed traffic in transit ([security.md](security.md#what-can-see-traffic)).
 - The instance must be online. An offline instance returns 503 because the relay retains no feed copy. An app that does not send the heartbeat `ping` is not noticed when its machine sleeps: its listeners wait `RESPONSE_HEAD_TIMEOUT_S` and receive 504.
-- Resetting the address, or changing the relay hostname, breaks every remote subscription.
+- Resetting the address or changing the relay hostname breaks every remote subscription.
 - A subscription moved between local and remote must be re-added in the podcast app.
 - Limits are best effort. An object evicted mid-stream loses that stream's counts, and a frame in flight can exceed the byte limit by one chunk.
 - The relay serves only feeds, audio, artwork, transcripts, and chapters, with GET and HEAD. It has no accounts and no sign-up.
@@ -28,7 +28,7 @@ As understood from Cloudflare's published limits. Verify them against the curren
 | Durable Object storage rows written | 100,000. Each `put`, delete, and `setAlarm` is one row. |
 | [D1](glossary.md#d1) rows written | 100,000 |
 | D1 rows read | 5 million. Each [listener](glossary.md#listener) request reads two: the instance row and the [kill switch](glossary.md#kill-switch) row. |
-| Worker requests | 100,000. Listener requests, connects and admin calls all count. |
+| Worker requests | 100,000. Listener requests, connects, and admin calls all count. |
 | Cron triggers | 5 per account. Culvert uses one. |
 
 - A connected, idle instance costs nothing when [hibernated](glossary.md#hibernation).

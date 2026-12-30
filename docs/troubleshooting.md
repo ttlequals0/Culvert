@@ -20,7 +20,7 @@ By symptom. `X-Culvert` is the response header the relay sets on its own respons
 | 404 | none | The path is not `/r/<64 hex>/<more>`, or the origin answered 404 and the relay passed it through. | Check the address. |
 | 405 | none | A method other than GET or HEAD. | None. |
 | 410 | `expired` | The address is tombstoned after idle expiry or an operator action. | The owner resets the address in MinusPod. |
-| 429 | `limited` | The instance is banned, over a daily limit, at its stream cap, or the [kill switch](glossary.md#kill-switch) is enabled. | Read `Retry-After`: 5 seconds is the stream cap, `KILL_SWITCH_RETRY_S` (900 by default) is the kill switch, otherwise, it is the time to the next UTC midnight. Check `GET /admin/v1/instances/<token-hash>`. |
+| 429 | `limited` | The instance is banned, over a daily limit, at its stream cap, or the [kill switch](glossary.md#kill-switch) is enabled. | Read `Retry-After`: 5 seconds is the stream cap, `KILL_SWITCH_RETRY_S` (900 by default) is the kill switch; otherwise, it is the time to the next UTC midnight. Check `GET /admin/v1/instances/<token-hash>`. |
 | 502 | `origin_error` | The app sent an `err` before its `res`, a `res` with a status outside 200 to 599, or could not produce a response. | Check the MinusPod log and load. |
 | 503 | `offline` | The instance is registered but has no socket, its socket dropped or was replaced before `res`, or its socket was silent for more than `HEARTBEAT_STALE_AFTER_S`. `Retry-After: 300`. | Check that MinusPod is running and online. |
 | 503 | none | The origin's own 503, for example an episode still processing, with the origin's `Retry-After`. | Wait. It is MinusPod, not the relay. |
@@ -64,7 +64,7 @@ Statuses are in [protocol.md](../contract/protocol.md#connect). Causes:
 |---|---|---|
 | Admin routes return 404 | `ADMIN_TOKEN` is unset or fewer than 32 characters, or the path is not under `/admin/v1/` | Set the secret. |
 | Admin routes return 401 | Incorrect or missing bearer token | Use the current token. |
-| Admin response 422 | `invalid_request`, `invalid_reason`, or `no_token_in_url`. The body is not echoed. | Fix the JSON, reason or address. |
+| Admin response 422 | `invalid_request`, `invalid_reason`, or `no_token_in_url`. The body is not echoed. | Fix the JSON, reason, or address. |
 | New instances cannot register, 503 | `IP_HASH_SECRET` is missing or short | Set it. |
 | New instances receive 429 | The network is at `REGISTRATIONS_PER_IP_DAY`, or banned | Increase the var or lift the ban. |
 | Metrics display zeros after traffic | Usage reaches D1 only on a flush | Wait up to `FLUSH_INTERVAL_S`. |
