@@ -2,7 +2,7 @@
 
 [< Docs index](README.md) | [Project README](../README.md)
 
-What is built, how far it has been checked, what is measured and what is open. Server version 0.0.7 in this repository, contract 0.4.0, admin contract 0.1.0. The checks on the deployed relay below ran against 0.0.5. Facts below are as of 2026-12-21 (UTC).
+What is built, how far it has been checked, what is measured, and what is open. Server version 0.0.7 in this repository, contract 0.4.0, admin contract 0.1.0. The checks on the deployed relay below ran against 0.0.5. Facts below are as of 2026-12-21 (UTC).
 
 Two real MinusPod instances have connected and served feeds and audio through it, and Apple Podcasts and a Pocket Casts feed server have fetched through it. Load measurements ran against it on 2026-12-21. Many checks below ran on the test suite or on a local `pywrangler dev` Worker (local workerd). What is still open is listed under [open items](#open-items). Task order is listed in [build-plan.md](build-plan.md).
 
@@ -124,7 +124,7 @@ Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps)
 
 ## Load test
 
-`scripts/load_instance.py` registers stand-in instances on a relay, drives listener requests at them and reports latency (p50, p95, p99, and max for time to first byte and total time, status counts and close codes). After an idle gap it sends a wake request and reports that latency apart. Flags and defaults:
+`scripts/load_instance.py` registers stand-in instances on a relay, drives listener requests at them, and reports latency (p50, p95, p99, and max for time to first byte and total time, status counts and close codes). After an idle gap it sends a wake request and reports that latency apart. Flags and defaults:
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -138,7 +138,7 @@ Known gaps in the built relay are in [limitations.md](limitations.md#known-gaps)
 | `--i-own-this-relay` | off | Allow a non-local relay |
 | `--self-test` | off | Run against a local dev Worker |
 
-The script rejects a host other than `127.0.0.1`, `localhost` or `::1` without `--i-own-this-relay`. A remote run is capped at 5 instances, the relay's default registrations per network per day. There is no unregister path, so test registrations remain until idle expiry or an operator ban. The smoke job runs the script's `--self-test`.
+The script rejects a host other than `127.0.0.1`, `localhost`, or `::1` without `--i-own-this-relay`. A remote run is capped at 5 instances, the relay's default registrations per network per day. There is no unregister path, so test registrations remain until idle expiry or an operator ban. The smoke job runs the script's `--self-test`.
 
 - A run against the deployed relay uses the account's daily free caps, which other Workers share. State the expected consumption before running it.
 - Three test registrations were created by the 2026-12-21 runs and remain until idle expiry.

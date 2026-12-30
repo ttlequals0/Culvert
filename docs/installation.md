@@ -21,7 +21,7 @@ First deployment of a relay on Cloudflare, step by step. To use the official rel
 | GitHub repository | The deploy job runs from a clone on GitHub. |
 | Local tools | [uv](https://docs.astral.sh/uv/) and Python 3.14. Wrangler comes from `uv run pywrangler`. Never run `npm install`. |
 
-Run every `pywrangler` command with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set in the environment, loaded from a file outside the repository. Never put them, the database ID or a secret in a tracked file.
+Run every `pywrangler` command with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set in the environment, loaded from a file outside the repository. Never put them, the database ID, or a secret in a tracked file.
 
 `pywrangler` passes the commands it does not define (`secret put`, `d1`, `deployments`, `rollback`) to wrangler via `npx --yes wrangler`, which fetches wrangler from npm when you run it.
 
@@ -101,7 +101,7 @@ uv run python scripts/zone_setup.py <zone> relay.example.com --check
 
 Caution: in a non-interactive run, wrangler overwrites an existing DNS record or custom domain on the relay's hostname without asking. The hostname must be unused or already Culvert's.
 
-Set the secrets and the variable (`CULVERT_DEPLOY_ENABLED` to `true`). Then push to `main`, or run the workflow by hand: Actions, the CI workflow, Run workflow, branch `main`. The by-hand run is for when `main` was merged before the variable was set. It runs every job, and the deploy job runs only on `main` when the variable is `true`. The first deploy has no earlier Worker, so the record step warns and the job cannot roll back that deploy. How the job works is described in [DEPLOYMENT.md](DEPLOYMENT.md).
+Set the secrets and the variable (`CULVERT_DEPLOY_ENABLED` to `true`). Then push to `main`, or run the workflow by hand: Actions, the CI workflow, Run workflow, branch `main`. The by-hand run is for when `main` was merged before the variable was set. It runs every job, and the deploy job runs only on `main` when the variable is `true`. The first deploy has no earlier Worker, so the record step warns, and the job cannot roll back that deploy. How the job works is described in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ### 5. Set the Worker secrets
 
@@ -128,7 +128,7 @@ curl -s -H "Authorization: Bearer $ADMIN_TOKEN" https://relay.example.com/admin/
 
 ## Run your own relay for MinusPod
 
-Caution: changing the relay server in MinusPod is a reset. The instance receives new values and every remote URL changes.
+Caution: changing the relay server in MinusPod is a reset. The instance receives new values, and every remote URL changes.
 
 1. Fork the repository.
 2. In `wrangler.toml`, change the `routes` pattern to your hostname. Do not commit the database ID.

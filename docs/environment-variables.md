@@ -25,7 +25,7 @@ Every Worker var and secret. Defaults come from `backend/app/config.py` and appl
 | `HEARTBEAT_STALE_AFTER_S` | 60 | 60 | seconds | A socket with a previously answered `ping` and no recent heartbeat or app frame is closed with 4005 when a listener request finds it. Must exceed `HEARTBEAT_INTERVAL_S`. |
 | `IDLE_EXPIRY_DAYS` | 90 | 90 | days | Days without a connection before a registration expires. Reported to instances. |
 | `USAGE_RETENTION_DAYS` | 30 | 30 | days | Days of `usage` rows and relay counters retained. |
-| `TOMBSTONE_RETENTION_DAYS` | unset | unset | days | When set, a [tombstone](glossary.md#tombstone) is deleted this many days after expiry and the address can be claimed again. Unset retains tombstones. |
+| `TOMBSTONE_RETENTION_DAYS` | unset | unset | days | When set, a [tombstone](glossary.md#tombstone) is deleted this many days after expiry, and the address can be claimed again. Unset retains tombstones. |
 | `IDLE_EXPIRY_SECONDS` | unset | unset | seconds | Overrides the idle period for local runs that need to see an expiry. Do not set it in production. |
 | `DAILY_REQUESTS` | 10000 | 10000 | requests per UTC day | Per instance. Provisional. |
 | `DAILY_BYTES` | 5368709120 | 5368709120 | bytes per UTC day | Per instance (5 GiB). Provisional. |
@@ -49,7 +49,7 @@ Set with `uv run pywrangler secret put <NAME>`. Never write one in `wrangler.tom
 | Secret | Rule | If missing or too short |
 |---|---|---|
 | `ADMIN_TOKEN` | At least 32 characters | The `/admin/v1/*` routes return 404 as if absent. Nothing else changes. |
-| `IP_HASH_SECRET` | At least 32 characters | Outside development a first registration is rejected with 503 and `Retry-After: 300`, also when the connecting address cannot be parsed. Registered instances continue to work, but their network is no longer recorded, so network bans and the registration limit do not apply to them. |
+| `IP_HASH_SECRET` | At least 32 characters | Outside development, a first registration is rejected with 503 and `Retry-After: 300`, also when the connecting address cannot be parsed. Registered instances continue to work, but their network is no longer recorded, so network bans and the registration limit do not apply to them. |
 | `WEBHOOK_URL` | Starts with `https://` or `http://` | The relay sends no notices and writes no notice markers. |
 | `WEBHOOK_SECRET` | Any non-empty value | Notices are sent unsigned, with no `X-MinusPod-Signature` header. |
 
@@ -57,4 +57,4 @@ Set with `uv run pywrangler secret put <NAME>`. Never write one in `wrangler.tom
 
 - An integer var must be a positive whole number. Zero, a negative number, a non-number, or a boolean is ignored and the default applies, with no error.
 - A switch (`KILL_SWITCH`, `ALLOW_HTTP`) is true for `true`, `1`, `yes`, or `on`, in any case. Anything else is false.
-- `CHUNK_BYTES` and `ACK_EVERY_BYTES` must not exceed `WINDOW_BYTES`. Otherwise settings fail to load and every request fails, `/v1/health` included.
+- `CHUNK_BYTES` and `ACK_EVERY_BYTES` must not exceed `WINDOW_BYTES`. Otherwise, settings fail to load, and every request fails, `/v1/health` included.

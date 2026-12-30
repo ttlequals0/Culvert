@@ -17,7 +17,7 @@ Items marked **OPEN** are undecided. Items marked **VERIFY** are facts not yet c
 
 ## Goal and scope
 
-Podcast apps that fetch feeds from their vendor's servers (Pocket Casts, Overcast, Castro) need a public feed URL. For a self-hosted MinusPod that means a tunnel, a reverse proxy, or a port forward, the main setup hurdle after Docker Compose. Culvert gives an instance without inbound access a public feed address from one setting. Culvert is a simplicity feature: where two designs are otherwise equal, the one with less user friction wins.
+Podcast apps that fetch feeds from their vendor's servers (Pocket Casts, Overcast, Castro) require a public feed URL. For a self-hosted MinusPod, that means a tunnel, a reverse proxy, or a port forward, the main setup hurdle after Docker Compose. Culvert gives an instance without inbound access a public feed address from one setting. Culvert is a simplicity feature: where two designs are otherwise equal, the one with less user friction takes precedence.
 
 It serves only what a podcast app fetches, over GET and HEAD. It gives no access to the MinusPod UI or API, serves nothing while the instance is offline, has no accounts, sign-up, or payment, and does not hide traffic from the relay operator.
 
@@ -51,7 +51,7 @@ Why: The Durable Object cannot hibernate when a request to it is open. A listene
 
 How: A response is watched if it has a body and either no numeric `Content-Length` or one above `WATCH_MIN_BYTES` (1 MiB). For a watched response, the object adds an internal header that contains an opaque random identity. The Worker removes that header and pipes the object's body into a second stream. If the length is known, that stream is a fixed-length stream, so `Content-Length` is preserved. The Worker also sends one more request to the object at a fixed internal address with the identity in a header. The object answers that request when the stream ends. An empty answer means a normal end. Any other answer is the error class (`stalled`, `idle`, `lifetime`, `socket_closed`, or `listener_gone`), and the Worker aborts the pipe with that class as the reason. The object answers immediately for an identity that it does not know. For a stream that has already ended, it returns the recorded ending: the error class of a failed ending, which it retains for the 256 most recent failed streams, or an empty answer. The identity is not derived from the path, the token, or any listener value, and it is never logged.
 
-Cost: A watched stream costs one extra Durable Object request. HEAD, 304, bodiless, and small sized responses are unchanged. The object sends the `Content-Encoding` of a compressed body to the Worker in an internal header so that the runtime does not decode the body. The Worker restores the header on the response to the listener.
+Cost: A watched stream costs one extra Durable Object request. HEAD, 304, bodiless, and small-sized responses are unchanged. The object sends the `Content-Encoding` of a compressed body to the Worker in an internal header so that the runtime does not decode the body. The Worker restores the header on the response to the listener.
 
 Reference point for the Python choice: AdSieve's FastAPI Worker measures 10 to 159 ms of CPU per request against the free plan's 10 ms figure (AdSieve changelog, 0.7.1), and the free plan already tolerates it. Culvert's cost per frame is unknown until the load test.
 

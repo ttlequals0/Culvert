@@ -25,7 +25,7 @@ The trust model, what the relay and Cloudflare can see, and how secrets and stor
 
 Culvert does not hide traffic from the relay operator. TLS terminates at Cloudflare, so the operator and Cloudflare can see relayed traffic in transit. That includes the feed, audio, the feed key in the address, and the [listener](glossary.md#listener)'s IP address and user agent. It is encrypted on both hops and not end to end.
 
-The relay passes the listener's IP and user agent to your server (MinusPod or Audicle). MinusPod uses them for feed rate limits, Download History, and its user agent blocklist. Audicle writes the address to its own access log. The relay stores and logs neither. The show-name hash keeps show names out of URLs, URL logs and vendor URL lists. The relay still passes the RSS, so it can see the show in transit.
+The relay passes the listener's IP and user agent to your server (MinusPod or Audicle). MinusPod uses them for feed rate limits, Download History, and its user agent blocklist. Audicle writes the address to its own access log. The relay stores and logs neither. The show-name hash keeps show names out of URLs, URL logs, and vendor URL lists. The relay still passes the RSS, so it can see the show in transit.
 
 ## Secrets and hashes
 
@@ -59,7 +59,7 @@ A tombstone in either store wins over its absence in the other because it only m
 - `wrangler.toml` disables invocation logs and traces, which can store headers and client addresses. On the official relay, the deployed settings were confirmed via Cloudflare's API ([status](status.md#checked-on-the-deployed-relay)).
 - The webhook sender does not follow redirects. Ban reasons cannot contain an address or a long hex value, and the ban route never echoes its input.
 - No exception leaves the Worker or an object: it is logged by class name, and the response is 500.
-- The listener modules, the socket handler and the Durable Object import only the standard library. The entry module imports FastAPI at load, which puts it in the deploy-time snapshot, and the admin app runs only after an admin request is authorized.
+- The listener modules, the socket handler, and the Durable Object import only the standard library. The entry module imports FastAPI at load, which puts it in the deploy-time snapshot, and the admin app runs only after an admin request is authorized.
 
 ## Rules the code keeps
 

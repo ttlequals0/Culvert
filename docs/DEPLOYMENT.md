@@ -28,7 +28,7 @@ Nothing deploys from a branch. When `CULVERT_DEPLOY_ENABLED` is `true`, every pu
 The workflow also runs by hand: Actions, the CI workflow, Run workflow, branch `main`. A run from any other branch skips `deploy`. Use it to deploy `main` when it was merged before the variable was set.
 
 1. Download the `worker-lock` artifact, sync and compare again before touching production. A re-run after the artifact expires fails here.
-2. Record the live Worker version (`scripts/deploy_rollback.py record`). If the status cannot be read, the step fails and production is unchanged. On a first deploy, or when the live Worker is not healthy, it warns and the deploy proceeds without a rollback target.
+2. Record the live Worker version (`scripts/deploy_rollback.py record`). If the status cannot be read, the step fails, and production is unchanged. On a first deploy, or when the live Worker is not healthy, it warns, and the deploy proceeds without a rollback target.
 3. Write `D1_DATABASE_ID` into `wrangler.toml` in the job's checkout. It fails if the placeholder is still there.
 4. Apply pending [D1](glossary.md#d1) migrations: `uv run pywrangler d1 migrations apply culvert --remote --force`. `--force` (alias `-y`) applies them without a prompt, as CI would anyway.
 5. Deploy with `uv run pywrangler deploy`. This also applies the [Durable Object](glossary.md#durable-object) class migrations in `wrangler.toml`.
