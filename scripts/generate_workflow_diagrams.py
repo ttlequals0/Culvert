@@ -475,6 +475,117 @@ def d_listener(t: Theme) -> str:
     return c.render()
 
 
+def d_slow(t: Theme) -> str:
+    c = Canvas(
+        t,
+        1180,
+        904,
+        "The Worker holds the listener's connection for a body of unknown length or above 1 MiB "
+        "and pipes it through a stream of its own. A second request to the Durable Object is answered "
+        "when the stream ends, and the Worker cuts the body only if the ending failed.",
+    )
+    pri, ok, war = t["primary"], t["success"], t["warning"]
+    lanes = (
+        (160, "Podcast app", "Reads the response", None),
+        (450, "Worker", "Holds the listener", pri),
+        (740, "Durable Object", "One per instance", pri),
+        (1030, "Instance", "MinusPod or Audicle", None),
+    )
+    end = 656
+    for x, title, sub, accent in lanes:
+        step(c, x - 110, 46, 220, 64, title, [sub], accent)
+        c.o.append(
+            f'<path d="M {x} 110 L {x} {end}" stroke="{t["border"]}" stroke-width="1.5" '
+            f'fill="none" stroke-dasharray="3 5"/>'
+        )
+    app, wrk, obj, ins = (lane[0] for lane in lanes)
+    rows: list[tuple[int, int, int, list[str], str | None, str | None]] = [
+        (app, wrk, 160, ["1. listen request"], None, None),
+        (wrk, obj, 216, ["2. listen request,", "by token hash"], None, None),
+        (obj, ins, 272, ["3. req frame"], None, None),
+        (ins, obj, 328, ["4. res frame, then", "body frames"], None, None),
+        (
+            obj,
+            wrk,
+            384,
+            ["5. response, body of unknown length", "or above 1 MiB, identity header added"],
+            pri,
+            None,
+        ),
+        (
+            wrk,
+            app,
+            440,
+            ["6. response, body piped through", "a stream of the Worker's own"],
+            None,
+            None,
+        ),
+        (wrk, obj, 496, ["7. second request,", "with the identity header"], pri, None),
+        (
+            obj,
+            wrk,
+            552,
+            ["8. answer when the stream ends:", "empty if normal, else the error class"],
+            pri,
+            None,
+        ),
+        (wrk, app, 608, ["9. failed ending only:", "the Worker cuts the body"], war, "4 4"),
+    ]
+    for x1, x2, y, lines, color, dash in rows:
+        if color == war:  # no warning marker exists; draw the head so it matches the line
+            c.o.append(
+                f'<path d="M {x1} {y} L {x2 + 8} {y}" stroke="{color}" stroke-width="1.5" '
+                f'fill="none" stroke-dasharray="{dash}"/>'
+                f'<path d="M {x2 + 8.1} {y - 3.6} L {x2} {y} L {x2 + 8.1} {y + 3.6} z" fill="{color}"/>'
+            )
+        else:
+            c.arrow(x1, y, x2, y, color=color, dash=dash)
+        mid = (x1 + x2) / 2
+        for k, ln in enumerate(lines):
+            label(c, mid, y - 7 - 13 * (len(lines) - 1 - k), ln, color)
+    step(c, obj - 110, 580, 220, 64, "Request closes", ["The object can hibernate"], ok)
+    note(
+        c,
+        20,
+        676,
+        1140,
+        [
+            "A stream that ends as stalled, idle, lifetime, socket closed, or listener gone is a failed ending.",
+            "The Worker cuts the body, and the object's request closes, so the object can hibernate. The Worker",
+            "still holds a stalled listener until the cut. If the listener left, no body remains to cut.",
+        ],
+        "FAILED ENDING",
+        war,
+    )
+    note(
+        c,
+        20,
+        790,
+        560,
+        [
+            "These responses remain on the single-request path:",
+            "HEAD, 304, any response with no body, and a body of",
+            "known length at or below 1 MiB.",
+        ],
+        "NOT WATCHED",
+        ok,
+    )
+    note(
+        c,
+        600,
+        790,
+        560,
+        [
+            "A watched response costs one extra Durable Object",
+            "request, the second request in step 7. It is counted",
+            "as a request in usage.",
+        ],
+        "COST",
+        pri,
+    )
+    return c.render()
+
+
 def d_endings(t: Theme) -> str:
     c = Canvas(
         t,
@@ -706,6 +817,7 @@ DIAGRAMS: list[tuple[str, Callable[[Theme], str]]] = [
     ("wf-overview", d_overview),
     ("wf-connect", d_connect),
     ("wf-listener", d_listener),
+    ("wf-slow-listener", d_slow),
     ("wf-endings", d_endings),
     ("wf-usage", d_usage),
 ]
