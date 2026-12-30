@@ -16,6 +16,7 @@ Start with the [project README](../README.md), then use these pages for details.
 ### Understand it
 
 - [How it works](how-it-works.md) - the request path, identity, registration, wake and sleep, streams, limits, bans, expiry, the alarm
+- [Workflows](workflows.md) - diagrams of the connect, listener request, stream endings, and usage flows
 - [Design](design.md) - decisions and their reasons, the MinusPod changes, alternatives, open items
 - [Security](security.md) - the trust model, what can see traffic, secrets, which store wins, hardening
 - [Limitations](limitations.md) - scope, free-plan caps, known gaps
