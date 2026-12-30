@@ -23,6 +23,7 @@ has its own version, in `contract/README.md`.
 - The operator webhook does not follow redirects, treats a 3xx as a failed delivery, and gives up after 10 seconds.
 - Lifting a token ban keeps the instance flagged while a network ban still covers its last network.
 - The rollback script rejects an output value with a line break, and the deploy job runs in a `production` environment, whose setup is described in `docs/installation.md`.
+- Cloudflare stores the request URL alongside each line that is logged during a request, so the stored logs contained the path of every relayed listener request. The Worker now calls the Durable Object at a fixed internal address with the path in a header, and `redact_query_string` is enabled. A request that the Worker rejects before it reaches the object is still stored with its path.
 
 ### Changed
 
@@ -46,6 +47,7 @@ has its own version, in `contract/README.md`.
 - The first admin request after a deploy or an idle period no longer fails with error 1101 or a CPU-limit error. The admin app and FastAPI are now imported at the top of the Worker entry module, so the deploy-time snapshot includes them and the app's middleware stack. Before, the import ran inside the first authorized admin request and counted against its 10 ms free-plan CPU budget. The admin contract does not change. The server version is now 0.0.5.
 - A `req` frame whose query held a `?` failed the relay's own frame check. The check now rejects only a query that starts with `?`.
 - A response the app had already encoded (`content-encoding`) was encoded a second time by the Worker. The Worker now passes the body and the header through as the app sent them. The app also receives the listener's own `accept-encoding` instead of the `br, gzip` value Cloudflare substitutes.
+- A response body that the relay aborts now receives the error class, such as `socket_closed` or `stalled`, as the abort reason. The runtime recorded such an abort as an error with the message `undefined`.
 
 ### Added
 

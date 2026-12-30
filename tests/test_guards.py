@@ -346,6 +346,7 @@ def test_wrangler_toml_keeps_invocation_logs_and_traces_off_and_has_no_log_consu
     config = tomllib.loads((ROOT / "wrangler.toml").read_text())
     observability = config["observability"]
     assert observability["logs"]["invocation_logs"] is False
+    assert observability["redact_query_string"] is True
     assert observability["traces"]["enabled"] is False
     assert (
         "destinations" not in observability["logs"]

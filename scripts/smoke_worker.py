@@ -184,6 +184,13 @@ async def check_relay(port: int, stand_in: StandIn, audio: bytes) -> dict[str, f
     )
     expect("304", (status, body, headers.get("etag")), (304, b"", '"a1"'))
 
+    status, headers, body = await request(port, "GET", listener("/redirect"))
+    expect(
+        "redirect",
+        (status, body, headers.get("location")),
+        (302, b"", "https://example.com/moved?k=1"),
+    )
+
     status, headers, body = await request(port, "GET", listener("/busy"))
     expect("origin 503", (status, body, headers.get("retry-after")), (503, b"busy", "120"))
     expect("origin 503 has no marker", "x-culvert" in headers, False)

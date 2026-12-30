@@ -336,6 +336,9 @@ class StandIn:
         elif path == "/unchanged":
             await self.send_res(sid, 304, {"etag": '"a1"', "cache-control": "max-age=300"})
             await self.ws.send(json.dumps({"type": "end", "id": sid}))
+        elif path == "/redirect":
+            await self.send_res(sid, 302, {"location": "https://example.com/moved?k=1"})
+            await self.ws.send(json.dumps({"type": "end", "id": sid}))
         elif path == "/busy":
             await self.send_res(sid, 503, {"content-type": "text/plain", "retry-after": "120"})
             await self.send_body(sid, b"busy")
