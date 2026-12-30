@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from app.api.listener import OBJECT_LISTEN_PATH, OBJECT_LISTEN_URL, TARGET_HEADER
+from app.api.listener import OBJECT_LISTEN_URL, TARGET_HEADER
 from app.api.router import Route, RouteKind
 from app.config import Settings
 from app.contract import FORWARDED_HEADERS
@@ -26,7 +26,7 @@ QUERY = "key=feedkey&t=1"
 
 class FakeHeaders:
     def __init__(self, source: Any = None) -> None:
-        self.store: dict[str, str] = dict(getattr(source, "store", source or {}))
+        self.store: dict[str, str] = dict(getattr(source, "store", source))
 
     def get(self, name: str) -> str | None:
         return self.store.get(name.lower())
@@ -75,8 +75,7 @@ def runtime_modules() -> dict[str, types.ModuleType]:
         "WebSocketRequestResponsePair clearTimeout setTimeout Response"
     ).split():
         setattr(js, name, object())
-    js.Headers = FakeHeaders  # type: ignore[attr-defined]
-    js.Headers.new = FakeHeaders  # type: ignore[attr-defined]
+    js.Headers = types.SimpleNamespace(new=FakeHeaders)  # type: ignore[attr-defined]
     js.Request = FakeJsRequest  # type: ignore[attr-defined]
     js.Error = FakeError  # type: ignore[attr-defined]
     ffi = types.ModuleType("pyodide.ffi")
@@ -149,10 +148,9 @@ def test_the_object_gets_the_fixed_url_and_never_the_public_path_or_query(
     source = Source({"range": "bytes=0-"}, f"https://example.com{PATH}?{QUERY}")
     sent = listen(entry, monkeypatch, source).received[0]
     assert sent.url == OBJECT_LISTEN_URL
-    for part in (PATH, QUERY, TOKEN, "example-podcast", "a1b2c3d4e5f6"):
-        assert part not in sent.url
     assert sent.headers.get(TARGET_HEADER) == f"{PATH}?{QUERY}"
     assert sent.init["method"] == "GET" and sent.init["signal"] == "signal"
+    assert sent.init["redirect"] == "manual"
     assert sent.headers.get("range") == "bytes=0-"
 
 
@@ -220,11 +218,6 @@ def test_the_header_means_nothing_on_the_connect_url(entry: Any) -> None:
     request = ObjectRequest("https://relay.internal/v1/connect", {TARGET_HEADER: PATH})
     answer, seen = handle(entry, request)
     assert answer == "accepted" and not seen
-    assert urlsplit_path(OBJECT_LISTEN_URL) == OBJECT_LISTEN_PATH
-
-
-def urlsplit_path(url: str) -> str:
-    return "/" + url.split("/", 3)[3]
 
 
 # An abort carries the error class as its only reason.

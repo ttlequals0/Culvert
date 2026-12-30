@@ -43,7 +43,6 @@ from app.api.admin.app import app as admin_app
 from app.api.contract import contract_payload
 from app.api.health import health_payload
 from app.api.listener import (
-    OBJECT_LISTEN_PATH,
     OBJECT_LISTEN_URL,
     TARGET_HEADER,
     client_accept_encoding,
@@ -88,6 +87,7 @@ CONTROL_URL = "https://relay.internal/control/refresh"
 WEBHOOK_TIMEOUT_MS = 10_000
 # setTimeout fires at once for a delay past a signed 32-bit number of milliseconds.
 MAX_TIMER_MS = 2**31 - 1
+LISTEN_PATH = urlsplit(OBJECT_LISTEN_URL).path
 
 
 def start_timer(seconds: float, callback: Callable[[], None]) -> Callable[[], None]:
@@ -184,7 +184,12 @@ def object_listen_request(request: Any) -> Any:
         headers.delete("accept-encoding")
     else:
         headers.set("accept-encoding", accept)
-    init = {"method": source.method, "headers": headers, "signal": source.signal}
+    init = {
+        "method": source.method,
+        "headers": headers,
+        "signal": source.signal,
+        "redirect": "manual",
+    }
     return JsRequest.new(OBJECT_LISTEN_URL, to_js(init, dict_converter=Object.fromEntries))
 
 
@@ -376,7 +381,7 @@ class Relay(DurableObject):  # type: ignore[misc]
 
     async def handle(self, request: Any) -> Any:
         url_path = urlsplit(request.url).path
-        if url_path == OBJECT_LISTEN_PATH:
+        if url_path == LISTEN_PATH:
             path, query = split_target(request.headers.get(TARGET_HEADER) or "")
             route = classify(request.method, path)
             if route.kind is not RouteKind.LISTENER:

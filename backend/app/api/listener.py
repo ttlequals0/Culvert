@@ -13,7 +13,6 @@ from app.services.limits import kill_switch_answer, limited_answer
 # The Worker hands a listener request to its object under this fixed URL, so the object's fetch event
 # never records the public path. The real path and query travel in TARGET_HEADER.
 OBJECT_LISTEN_URL = "https://relay.internal/listen"
-OBJECT_LISTEN_PATH = "/listen"
 TARGET_HEADER = "x-culvert-target"
 
 
