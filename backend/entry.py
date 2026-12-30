@@ -52,6 +52,7 @@ from app.api.listener import (
     TARGET_HEADER,
     client_accept_encoding,
     connect_refusal,
+    declared_length,
     forwarding_getter,
     handoff_for,
     insecure_redirect,
@@ -138,6 +139,17 @@ async def head_arrived(head: asyncio.Future[Any], timeout: float) -> bool:
     finally:
         clear()
     return head.done()
+
+
+_IGNORE: Any = None
+
+
+def ignore_rejection() -> Any:
+    """One shared JS callback that swallows a rejection, so no proxy is made per response."""
+    global _IGNORE
+    if _IGNORE is None:
+        _IGNORE = create_proxy(lambda _error: None)
+    return _IGNORE
 
 
 def load_settings(env: Any) -> Settings:
@@ -300,20 +312,20 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
             return reply(handoff)
         stub = object_for(self.env, handoff)
         resp = await stub.fetch(object_listen_request(request))
-        stream_id = resp.js_object.headers.get(STREAM_HEADER)
+        js = resp.js_object
+        stream_id = js.headers.get(STREAM_HEADER)
         if not stream_id:
             return resp
-        return self.hold(stub, resp.js_object, stream_id, request.js_object.signal)
+        return self.hold(stub, js, stream_id, request.js_object.signal)
 
     def hold(self, stub: Any, resp: Any, stream_id: str, signal: Any) -> Any:
         """Pipe a watched body to the listener from the Worker, so the object's request can end first."""
-        length = resp.headers.get("content-length") or ""
-        known = length.isascii() and length.isdigit()
+        size = declared_length(resp.headers.get("content-length") or "")
         # Not TransformStream: a pipe abort over it can leave the listener's end waiting for seconds.
-        second = FixedLengthStream.new(int(length)) if known else IdentityTransformStream.new()
+        second = FixedLengthStream.new(size) if size is not None else IdentityTransformStream.new()
         controller = AbortController.new()
         opts = to_js({"signal": controller.signal}, dict_converter=Object.fromEntries)
-        resp.body.pipeTo(second.writable, opts).catch(create_proxy(lambda _error: None))
+        resp.body.pipeTo(second.writable, opts).catch(ignore_rejection())
         asyncio.ensure_future(self.abort_on_failed_end(stub, stream_id, signal, controller))
         headers = Headers.new(resp.headers)
         headers.delete(STREAM_HEADER)
@@ -630,8 +642,7 @@ class Relay(DurableObject):  # type: ignore[misc]
 
     async def finish(self, item: Pending, error: str | None) -> None:
         """Close the body stream, or abort it with the error class as the only reason."""
-        item.outcome = error or ""
-        writer = self.pending.drop(item)
+        writer = self.pending.drop(item, error or "")
         if writer is None:
             return
         try:

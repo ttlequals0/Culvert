@@ -4,15 +4,6 @@ All notable changes to the server are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The wire protocol
 has its own version, in `contract/README.md`.
 
-## [0.0.9] - 2026-12-30
-
-### Fixed
-
-- A listener that stopped reading a large response body but kept its connection open held the instance's Durable Object in memory until the listener closed. Billed duration continued for hours with no traffic. The stall timer ended the stream and told the app to cancel, but the object's request stayed open behind the unread body.
-- The Worker now holds the listener's connection for a response with a body of unknown length or above `WATCH_MIN_BYTES` (1,048,576 bytes). It pipes the object's body to the listener and, in a second request, asks the object how the stream ended. If the stream ends for any reason other than a normal end, the Worker cuts the body. The object's request then closes, and the object can hibernate. Responses with no body, and sized bodies at or below the threshold, are answered as before with a single request.
-- A watched response costs one more Durable Object request. The relay's request count includes it.
-- A compressed body passes through the watched path byte for byte, with its `Content-Encoding` and `Content-Length` unchanged.
-
 ## [Unreleased]
 
 ### Security
@@ -46,6 +37,10 @@ has its own version, in `contract/README.md`.
 
 ### Fixed
 
+- A listener that stopped reading a large response body but kept its connection open held the instance's Durable Object in memory until the listener closed. Billed duration continued for hours with no traffic. The stall timer ended the stream and told the app to cancel, but the object's request stayed open behind the unread body.
+- The Worker now holds the listener's connection for a response with a body of unknown length or above `WATCH_MIN_BYTES` (1,048,576 bytes). It pipes the object's body to the listener and, in a second request, asks the object how the stream ended. If the stream ends for any reason other than a normal end, the Worker cuts the body. The object's request then closes, and the object can hibernate. Responses with no body, and sized bodies at or below the threshold, are answered as before with a single request.
+- A watched response costs one more Durable Object request. The relay's request count includes it.
+- A compressed body passes through the watched path byte for byte, with its `Content-Encoding` and `Content-Length` unchanged.
 - After each relayed request, the Durable Object remained in memory for up to the response head timeout or the stall timeout because a canceled timer was left pending. It now clears its timers and can hibernate as soon as the request ends, which reduces billed Durable Object duration.
 - Deployment errors redact the configured Cloudflare token before truncation, preventing partial tokens from appearing in the output.
 

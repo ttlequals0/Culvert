@@ -16,6 +16,7 @@ from app.api.listener import (
     OBJECT_LISTEN_URL,
     STREAM_HEADER,
     TARGET_HEADER,
+    declared_length,
     is_watched,
     mark_watched,
 )
@@ -458,7 +459,7 @@ def test_a_wait_that_fails_because_the_listener_left_aborts_nothing(entry: Any) 
     assert end_wait(entry, EndedStub(error=RuntimeError("aborted"))).reasons == []
 
 
-def ended(entry: Any, relay: Any, identity: str) -> Any:
+def ended(relay: Any, identity: str) -> Any:
     request = ObjectRequest(OBJECT_ENDED_URL, {STREAM_HEADER: identity}, "POST")
     return asyncio.run(relay.handle(request))
 
@@ -466,7 +467,7 @@ def ended(entry: Any, relay: Any, identity: str) -> Any:
 def test_the_object_answers_an_unknown_identity_at_once(entry: Any) -> None:
     relay = entry.Relay.__new__(entry.Relay)
     relay.pending = PendingTable()
-    assert ended(entry, relay, "").body == "" and ended(entry, relay, "nope").body == ""
+    assert ended(relay, "").body == "" and ended(relay, "nope").body == ""
 
 
 def test_the_object_answers_when_the_watched_stream_ends(entry: Any) -> None:
@@ -481,25 +482,12 @@ def test_the_object_answers_when_the_watched_stream_ends(entry: Any) -> None:
         await asyncio.sleep(0)
         assert not waiting.done()
         await relay.finish(item, "stalled")
+        assert relay.pending.waiter(identity) is None and item.ended is not None
+        assert item.ended.done()  # no waiter is left behind
         late = await relay.handle(request)  # asked again after the end
         return (await waiting).body, late.body
 
     assert asyncio.run(scenario()) == ("stalled", "")
-
-
-def test_a_dropped_stream_leaves_no_waiter(entry: Any) -> None:
-    async def scenario() -> None:
-        table = PendingTable()
-        item = table.add(1, 7, asyncio.get_running_loop().create_future())
-        identity = table.watch(item)
-        assert table.waiter(identity) is item.ended
-        item.writer = Writer()
-        relay = entry.Relay.__new__(entry.Relay)
-        relay.pending = table
-        await relay.finish(item, None)
-        assert table.waiter(identity) is None and item.ended is not None and item.ended.done()
-
-    asyncio.run(scenario())
 
 
 def test_the_ended_url_is_not_a_listener_route(entry: Any) -> None:
@@ -536,3 +524,10 @@ def test_a_watched_response_hides_its_content_encoding_from_the_runtime() -> Non
     sent = mark_watched({"content-encoding": "gzip", "etag": '"a1"'}, "abcd")
     assert sent == {"etag": '"a1"', STREAM_HEADER: "abcd", ENCODING_HEADER: "gzip"}
     assert mark_watched({"etag": '"a1"'}, "abcd") == {"etag": '"a1"', STREAM_HEADER: "abcd"}
+
+
+@pytest.mark.parametrize(
+    ("value", "length"), [("0", 0), ("2097152", 2097152), ("", None), ("abc", None), ("-5", None)]
+)
+def test_declared_length_accepts_only_plain_digits(value: str, length: int | None) -> None:
+    assert declared_length(value) == length

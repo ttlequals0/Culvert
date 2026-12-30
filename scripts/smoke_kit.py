@@ -210,6 +210,8 @@ class StandIn:
     release: asyncio.Event = field(default_factory=asyncio.Event)
     heartbeat: dict[str, Any] | None = None
     pongs: int = 0
+    large: bytes | None = None
+    packed: bytes | None = None
 
     async def ready(self) -> dict[str, Any]:
         frame: dict[str, Any] = json.loads(await asyncio.wait_for(self.ws.recv(), 30))
@@ -365,12 +367,14 @@ class StandIn:
             for _ in range(4 * self.window // self.chunk):  # ignores the window on purpose
                 await self.ws.send(piece)
         elif path == "/encoded-large":
-            body = gzip.compress(audio[: 2 * MIB], mtime=0)
+            body = self.packed = self.packed or gzip.compress(audio[: 2 * MIB], mtime=0)
             res = {"content-type": "audio/mpeg", "content-length": str(len(body))}
             await self.send_res(sid, 200, {**res, "content-encoding": "gzip"})
             await self.send_body(sid, body)
         elif path == "/large":
-            body = (audio * (32 * MIB // max(len(audio), 1) + 1))[: 32 * MIB]
+            body = self.large = (
+                self.large or (audio * (32 * MIB // max(len(audio), 1) + 1))[: 32 * MIB]
+            )
             await self.send_res(
                 sid, 200, {"content-type": "audio/mpeg", "content-length": str(len(body))}
             )

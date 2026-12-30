@@ -30,12 +30,17 @@ def mark_watched(headers: dict[str, str], identity: str) -> dict[str, str]:
     return marked
 
 
+def declared_length(value: str) -> int | None:
+    """The length a Content-Length value declares, or None when it is not plain ASCII digits."""
+    return int(value) if value.isascii() and value.isdigit() else None
+
+
 def is_watched(has_body: bool, content_length: str) -> bool:
     """True for a body of unknown size or above WATCH_MIN_BYTES, which the Worker holds for the listener."""
     if not has_body:
         return False
-    known = content_length.isascii() and content_length.isdigit()
-    return not known or int(content_length) > WATCH_MIN_BYTES
+    size = declared_length(content_length)
+    return size is None or size > WATCH_MIN_BYTES
 
 
 def target_of(url: str) -> str:

@@ -19,7 +19,6 @@ class Pending:
     watch: asyncio.Task[Any] | None = None
     watch_id: str | None = None
     ended: asyncio.Future[str] | None = None
-    outcome: str = ""
 
     @property
     def key(self) -> tuple[int, int]:
@@ -64,15 +63,15 @@ class PendingTable:
         item = self._watched.get(watch_id)
         return item.ended if item is not None else None
 
-    def drop(self, item: Pending) -> Any:
-        """Remove `item` if it is still the entry, stop its watcher, run its release and return its writer."""
+    def drop(self, item: Pending, outcome: str = "") -> Any:
+        """Remove `item` if it is still the entry, answer its ended waiter with `outcome`, stop its watcher, run its release and return its writer."""
         if not self.is_live(item):
             return None
         del self._items[item.key]
         if item.watch_id is not None:
             del self._watched[item.watch_id]
             if item.ended is not None and not item.ended.done():
-                item.ended.set_result(item.outcome)
+                item.ended.set_result(outcome)
         release, item.release = item.release, None
         if release is not None:
             release()
