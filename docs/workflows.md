@@ -9,6 +9,7 @@ This page shows the main flows through the relay as diagrams. Each section links
 - [Overview](#overview)
 - [Register and connect](#register-and-connect)
 - [Listener request](#listener-request)
+- [Slow listeners and large bodies](#slow-listeners-and-large-bodies)
 - [Limits and endings](#limits-and-endings)
 - [Usage and alerts](#usage-and-alerts)
 
@@ -38,6 +39,15 @@ An unseen token registers on its first authenticated connect, and every later co
 </picture>
 
 The Worker makes one D1 read and no write per request. The object assigns a stream, sends a `req` frame, and returns the response as the body frames drain. The frames are specified in [protocol.md](../contract/protocol.md#frames), the answers in [listener responses](../contract/protocol.md#listener-responses), and the flow-control rule in [streams and flow control](how-it-works.md#streams-and-flow-control).
+
+## Slow listeners and large bodies
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/wf-slow-listener-dark.svg">
+  <img alt="The Worker holds the listener's connection for a body of unknown length or above 1 MiB and pipes it through a stream of its own. A second request to the Durable Object is answered when the stream ends, and the Worker cuts the body only if the ending failed." src="images/wf-slow-listener-light.svg">
+</picture>
+
+A response is watched if its body has an unknown length or a declared length above 1 MiB. The object marks it with an internal identity header, and the Worker pipes the body to the listener through a stream of its own. A second request to the object is answered when the stream ends, and the Worker cuts the body if the ending failed, so the object can hibernate. See [slow listeners and large bodies](design.md#slow-listeners-and-large-bodies).
 
 ## Limits and endings
 
