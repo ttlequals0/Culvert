@@ -1,6 +1,6 @@
 [project]
 name = "culvert"
-version = "0.0.7"
+version = "0.0.8"
 description = "Pass-through feed relay for MinusPod"
 readme = "README.md"
 license = "MIT"
