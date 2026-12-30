@@ -88,6 +88,10 @@ class FakeStream:
         return cls(length)
 
 
+class FakeIdentityStream(FakeStream):
+    pass
+
+
 class FakeJsResponse:
     def __init__(self, body: Any, init: dict[str, Any]) -> None:
         self.body, self.init = body, init
@@ -118,6 +122,7 @@ def runtime_modules() -> dict[str, types.ModuleType]:
     js.AbortController = FakeController  # type: ignore[attr-defined]
     js.FixedLengthStream = FakeStream  # type: ignore[attr-defined]
     js.TransformStream = FakeStream  # type: ignore[attr-defined]
+    js.IdentityTransformStream = FakeIdentityStream  # type: ignore[attr-defined]
     js.Response = FakeJsResponse  # type: ignore[attr-defined]
     js.Headers = types.SimpleNamespace(new=FakeHeaders)  # type: ignore[attr-defined]
     js.Request = FakeJsRequest  # type: ignore[attr-defined]
@@ -416,6 +421,8 @@ def test_a_numeric_length_keeps_content_length_and_an_unknown_one_does_not(entry
     assert sized.body.body.length == 2097152
     unsized, *_ = held(entry, {})
     assert unsized.body.body.length is None
+    # a plain TransformStream here left some listeners waiting seconds for the end of an aborted body
+    assert type(unsized.body.body) is FakeIdentityStream and type(sized.body.body) is FakeStream
 
 
 def test_an_encoded_body_is_passed_through_as_sent(entry: Any) -> None:

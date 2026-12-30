@@ -19,6 +19,7 @@ from js import (  # type: ignore[import-not-found]
     DataView,
     FixedLengthStream,
     Headers,
+    IdentityTransformStream,
     Object,
     TransformStream,
     Uint8Array,
@@ -308,7 +309,8 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
         """Pipe a watched body to the listener from the Worker, so the object's request can end first."""
         length = resp.headers.get("content-length") or ""
         known = length.isascii() and length.isdigit()
-        second = FixedLengthStream.new(int(length)) if known else TransformStream.new()
+        # Not TransformStream: a pipe abort over it can leave the listener's end waiting for seconds.
+        second = FixedLengthStream.new(int(length)) if known else IdentityTransformStream.new()
         controller = AbortController.new()
         opts = to_js({"signal": controller.signal}, dict_converter=Object.fromEntries)
         resp.body.pipeTo(second.writable, opts).catch(create_proxy(lambda _error: None))
@@ -628,18 +630,12 @@ class Relay(DurableObject):  # type: ignore[misc]
 
     async def finish(self, item: Pending, error: str | None) -> None:
         """Close the body stream, or abort it with the error class as the only reason."""
-        if not self.pending.is_live(item):
-            return
         item.outcome = error or ""
-        writer = item.writer
-        # Start the end before drop() answers the Worker, whose cut of the body must not precede it.
-        ending = None
-        if writer is not None:
-            ending = writer.close() if error is None else writer.abort(JsError.new(error))
-        self.pending.drop(item)
+        writer = self.pending.drop(item)
+        if writer is None:
+            return
         try:
-            if ending is not None:
-                await ending
+            await (writer.close() if error is None else writer.abort(JsError.new(error)))
         except Exception:
             pass  # the listener already left
 
