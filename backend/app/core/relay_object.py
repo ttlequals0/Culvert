@@ -386,6 +386,13 @@ class RelayCore:
         self._note_traffic(now)
         return Opened(stream.id, [SendText(text)])
 
+    def count_watch_request(self) -> None:
+        """Count the second object request a watched stream costs."""
+        now = self._wall()
+        self._counters.request(now)
+        self._dirty = True
+        self._note_traffic(now)
+
     def _count_error(self, error_class: str, now: float) -> None:
         self._counters.count_error(error_class if error_class in ERROR_CLASSES else "other", now)
         self._note_traffic(now)

@@ -1,6 +1,7 @@
 """The listener requests waiting on the instance, keyed by socket epoch and stream id. Plain Python."""
 
 import asyncio
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -16,6 +17,9 @@ class Pending:
     writer: Any = None
     release: Callable[[], None] | None = None
     watch: asyncio.Task[Any] | None = None
+    watch_id: str | None = None
+    ended: asyncio.Future[str] | None = None
+    outcome: str = ""
 
     @property
     def key(self) -> tuple[int, int]:
@@ -27,6 +31,7 @@ class PendingTable:
 
     def __init__(self) -> None:
         self._items: dict[tuple[int, int], Pending] = {}
+        self._watched: dict[str, Pending] = {}
 
     def add(self, epoch: int, stream_id: int, head: asyncio.Future[Any]) -> Pending:
         item = Pending(epoch, stream_id, head)
@@ -47,11 +52,27 @@ class PendingTable:
         item.head.set_result(outcome)
         return True
 
+    def watch(self, item: Pending) -> str:
+        """Register `item` as a watched stream. Returns its opaque identity."""
+        item.watch_id = secrets.token_hex(8)
+        item.ended = item.head.get_loop().create_future()
+        self._watched[item.watch_id] = item
+        return item.watch_id
+
+    def waiter(self, watch_id: str) -> asyncio.Future[str] | None:
+        """The future that resolves with the ending of a live watched stream, else None."""
+        item = self._watched.get(watch_id)
+        return item.ended if item is not None else None
+
     def drop(self, item: Pending) -> Any:
         """Remove `item` if it is still the entry, stop its watcher, run its release and return its writer."""
         if not self.is_live(item):
             return None
         del self._items[item.key]
+        if item.watch_id is not None:
+            del self._watched[item.watch_id]
+            if item.ended is not None and not item.ended.done():
+                item.ended.set_result(item.outcome)
         release, item.release = item.release, None
         if release is not None:
             release()

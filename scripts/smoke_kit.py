@@ -364,6 +364,17 @@ class StandIn:
             piece = struct.pack(">I", sid) + bytes(self.chunk)
             for _ in range(4 * self.window // self.chunk):  # ignores the window on purpose
                 await self.ws.send(piece)
+        elif path == "/encoded-large":
+            body = gzip.compress(audio[: 2 * MIB], mtime=0)
+            res = {"content-type": "audio/mpeg", "content-length": str(len(body))}
+            await self.send_res(sid, 200, {**res, "content-encoding": "gzip"})
+            await self.send_body(sid, body)
+        elif path == "/large":
+            body = (audio * (32 * MIB // max(len(audio), 1) + 1))[: 32 * MIB]
+            await self.send_res(
+                sid, 200, {"content-type": "audio/mpeg", "content-length": str(len(body))}
+            )
+            await self.send_body(sid, body)
         elif path == "/stream":
             await self.send_res(sid, 200, {"content-type": "audio/mpeg"})
             await self.send_body(sid, audio, pause=0.05)
