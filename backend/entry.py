@@ -437,9 +437,8 @@ class Relay(DurableObject):  # type: ignore[misc]
         if sock is not None:
             self.core.restore(int(attachment(sock).get("next_id", 1)))
         client_ip = request.headers.get("cf-connecting-ip") or ""
-        accept = client_accept_encoding(
-            getattr(request, "cf", None), request.headers.get("accept-encoding")
-        )
+        # The Worker already resolved the client's value from cf into this header.
+        accept = request.headers.get("accept-encoding") or None
         opened = self.core.open_stream(
             request.method,
             route.rest,
