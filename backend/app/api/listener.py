@@ -10,6 +10,24 @@ from app.core.database import Database
 from app.core.identity import sha256_hex
 from app.services.limits import kill_switch_answer, limited_answer
 
+# The Worker hands a listener request to its object under this fixed URL, so the object's fetch event
+# never records the public path. The real path and query travel in TARGET_HEADER.
+OBJECT_LISTEN_URL = "https://relay.internal/listen"
+OBJECT_LISTEN_PATH = "/listen"
+TARGET_HEADER = "x-culvert-target"
+
+
+def target_of(url: str) -> str:
+    """The path and query of a public URL, exactly as received, for TARGET_HEADER."""
+    parts = urlsplit(url)
+    return f"{parts.path}?{parts.query}" if parts.query else parts.path
+
+
+def split_target(value: str) -> tuple[str, str]:
+    """The path and the query held in TARGET_HEADER."""
+    path, _, query = value.partition("?")
+    return path, query
+
 
 def insecure_redirect(url: str, settings: Settings) -> failures.Answer | None:
     """The 308 owed to a plain http request in production, else None."""

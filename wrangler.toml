@@ -7,8 +7,10 @@ preview_urls = false
 routes = [{ pattern = "culvert.minuspod.app", custom_domain = true }]
 
 # Keep the app's own log lines but not per-request invocation logs, which store headers and client IPs.
+# redact_query_string drops the query from the request URL stored beside a fetch log line.
 [observability]
 enabled = true
+redact_query_string = true
 
 [observability.logs]
 enabled = true

@@ -17,6 +17,7 @@ from js import (  # type: ignore[import-not-found]
     AbortSignal,
     DataView,
     FixedLengthStream,
+    Headers,
     Object,
     TransformStream,
     Uint8Array,
@@ -25,6 +26,7 @@ from js import (  # type: ignore[import-not-found]
     clearTimeout,
     setTimeout,
 )
+from js import Error as JsError
 from js import Request as JsRequest
 from js import Response as JsResponse
 from pyodide.ffi import create_proxy, to_js  # type: ignore[import-not-found]
@@ -41,11 +43,16 @@ from app.api.admin.app import app as admin_app
 from app.api.contract import contract_payload
 from app.api.health import health_payload
 from app.api.listener import (
+    OBJECT_LISTEN_PATH,
+    OBJECT_LISTEN_URL,
+    TARGET_HEADER,
     client_accept_encoding,
     connect_refusal,
     forwarding_getter,
     handoff_for,
     insecure_redirect,
+    split_target,
+    target_of,
 )
 from app.api.router import Route, RouteKind, classify
 from app.config import Secrets, Settings, secrets_from_vars, settings_from_vars
@@ -166,6 +173,21 @@ def object_for(env: Any, token_hash: str) -> Any:
     return namespace.get(namespace.idFromName(token_hash))
 
 
+def object_listen_request(request: Any) -> Any:
+    """The listener's request re-addressed to the fixed internal URL, its real target in a header."""
+    source = request.js_object
+    headers = Headers.new(source.headers)
+    headers.set(TARGET_HEADER, target_of(str(source.url)))  # overwrites a listener's own value
+    # The edge rewrites accept-encoding and keeps the client's value in `cf`, which a new request lacks.
+    accept = client_accept_encoding(getattr(request, "cf", None), headers.get("accept-encoding"))
+    if accept is None:
+        headers.delete("accept-encoding")
+    else:
+        headers.set("accept-encoding", accept)
+    init = {"method": source.method, "headers": headers, "signal": source.signal}
+    return JsRequest.new(OBJECT_LISTEN_URL, to_js(init, dict_converter=Object.fromEntries))
+
+
 async def refresh_object(env: Any, token_hash: str) -> bool:
     """Tell an instance's object that a ban or a limit changed. True when it answered."""
     try:
@@ -263,7 +285,7 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
         if isinstance(handoff, failures.Answer):
             log_event("listener", handoff.status, 0, error)
             return reply(handoff)
-        return await object_for(self.env, handoff).fetch(request)
+        return await object_for(self.env, handoff).fetch(object_listen_request(request))
 
     async def admin(self, request: Any, settings: Settings) -> Any:
         """Answer an admin request. The token is checked before the admin app is called."""
@@ -353,11 +375,16 @@ class Relay(DurableObject):  # type: ignore[misc]
             return reply(failures.INTERNAL_ERROR)
 
     async def handle(self, request: Any) -> Any:
-        route = classify(request.method, urlsplit(request.url).path)
+        url_path = urlsplit(request.url).path
+        if url_path == OBJECT_LISTEN_PATH:
+            path, query = split_target(request.headers.get(TARGET_HEADER) or "")
+            route = classify(request.method, path)
+            if route.kind is not RouteKind.LISTENER:
+                return reply(failures.NOT_FOUND)
+            return await self.listen(request, route, query)
+        route = classify(request.method, url_path)
         if route.kind is RouteKind.CONNECT:
             return await self.accept(request)
-        if route.kind is RouteKind.LISTENER:
-            return await self.listen(request, route)
         if route.kind is RouteKind.CONTROL:
             actions = await self.core.refresh(len(list(self.ctx.getWebSockets())) > 0)
             await self.run(actions, self.core.epoch)
@@ -397,7 +424,7 @@ class Relay(DurableObject):  # type: ignore[misc]
                 log_event("connect", 500, 0, type(exc).__name__)
             raise
 
-    async def listen(self, request: Any, route: Route) -> Any:
+    async def listen(self, request: Any, route: Route, query: str) -> Any:
         sock = self.current_socket()
         if sock is not None and self.core.heartbeat_stale(self.last_ping_at(sock)):
             await self.run(self.core.on_stale(), int(attachment(sock)["epoch"]))
@@ -411,7 +438,7 @@ class Relay(DurableObject):  # type: ignore[misc]
         opened = self.core.open_stream(
             request.method,
             route.rest,
-            urlsplit(request.url).query,
+            query,
             forwarding_getter(request.headers.get, accept),
             client_ip,
             sock is not None,
@@ -480,7 +507,7 @@ class Relay(DurableObject):  # type: ignore[misc]
         if not self.pending.is_live(item):
             return
         self.pending.resolve_head(item, failures.ORIGIN_ERROR)
-        await self.finish(item, abort=True)
+        await self.finish(item, "listener_gone")
         await self.run(self.core.on_listener_gone(item.epoch, item.id), item.epoch)
         await self.arm()
 
@@ -515,15 +542,15 @@ class Relay(DurableObject):  # type: ignore[misc]
                     self.pending.resolve_head(item, outcome)
                 case Fail(_, answer) if item is not None:
                     self.pending.resolve_head(item, answer)
-                    await self.finish(item, abort=True)
+                    await self.finish(item, failures.error_class(answer) or "other")
                     log_event("listener", answer.status, 0, failures.error_class(answer))
                 case Write(_, size) if item is not None:
                     await self.write(item, size, buffer)
                 case End(_, status, nbytes) if item is not None:
-                    await self.finish(item, abort=False)
+                    await self.finish(item, None)
                     log_event("listener", status, nbytes)
                 case Abort(_, status, nbytes, error) if item is not None:
-                    await self.finish(item, abort=True)
+                    await self.finish(item, error)
                     log_event("listener", status, nbytes, error)
 
     def open_body(self, item: Pending, headers: dict[str, str], body: bool) -> Any:
@@ -537,12 +564,13 @@ class Relay(DurableObject):  # type: ignore[misc]
         item.writer = writer
         return stream.readable
 
-    async def finish(self, item: Pending, abort: bool) -> None:
+    async def finish(self, item: Pending, error: str | None) -> None:
+        """Close the body stream, or abort it with the error class as the only reason."""
         writer = self.pending.drop(item)
         if writer is None:
             return
         try:
-            await (writer.abort() if abort else writer.close())
+            await (writer.close() if error is None else writer.abort(JsError.new(error)))
         except Exception:
             pass  # the listener already left
 
