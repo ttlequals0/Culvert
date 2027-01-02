@@ -9,6 +9,7 @@
 - [Tests and checks](#tests-and-checks)
 - [Smoke test](#smoke-test)
 - [Admin contract](#admin-contract)
+- [Workflow diagrams](#workflow-diagrams)
 - [Pull requests](#pull-requests)
 
 ## Prerequisites
@@ -53,6 +54,15 @@ systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 timeout 900 scr
 ## Admin contract
 
 The admin routes are in `backend/app/api/admin/routes.py` and call `backend/app/services/admin.py`. After changing one, run `uv run python scripts/generate_openapi.py`. Every route and frame is in `contract/` before the code is reported done.
+
+## Workflow diagrams
+
+`scripts/generate_workflow_diagrams.py` generates the paired light and dark SVGs under `docs/images/` using the standard library only. Output must remain deterministic across reruns.
+
+- Mirror the MinusPod Slate light and dark HSL tokens and assert contrast at generation time. Body text clears 9.5:1 against page and card surfaces, muted text clears 7.0:1, neutral badges clear 4.5:1, and semantic text on 10%, 12%, or 20% tinted surfaces uses paired `*-on-tint` tokens at 4.5:1 or higher.
+- Author on a width of 960 px (`M = 24`) with a minimum font size of 12 px and the Roboto sans-serif stack. Use flat `rx="8"` cards without shadows, `subCard` and `groupBg` nesting, accent stripes clipped to each card's rounded `<clipPath>`, sentence-case `badgeBase` pills (12 px, weight 500, `rx="4"`, 22 px height), orthogonal rails for multi-branch junctions, and arrowhead markers matched to connector tones.
+- Do not add emojis, decorative colored dots, gradients, glow effects, extra fonts, or accent hues outside the token table.
+- Render both light and dark SVGs in Chromium across desktop (1440 x 900), mobile (390 x 844), narrow (320 x 568), and zoom (720 x 450) viewports, and verify zero text overlaps, zero clipped or overflowing nodes, and zero contrast ratios below 4.5:1.
 
 ## Pull requests
 
